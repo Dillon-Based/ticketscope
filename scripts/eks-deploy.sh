@@ -147,6 +147,7 @@ helm upgrade --install ticketscope "$CHARTS/ticketscope" \
   --namespace "$APP_NS" --create-namespace \
   -f "$CHARTS/ticketscope/values-eks.yaml" \
   --set-string "hostname=${HOSTNAME_VALUE}" \
+  --set-string "mcp.auth.audience=https://${HOSTNAME_VALUE}/mcp" \
   --set-string "image.app.repository=${ECR_REGISTRY}/ticketscope-app" \
   --set-string "image.app.tag=${TAG}" \
   --set-string "image.postgres.repository=${ECR_REGISTRY}/ticketscope-postgres" \

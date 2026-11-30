@@ -31,6 +31,8 @@ def _eks(*extra: str) -> list[str]:
         "-f",
         str(TICKETSCOPE / "values-eks.yaml"),
         "--set-string",
+        "mcp.auth.audience=https://ticketscope.test/mcp",
+        "--set-string",
         "backup.destinationPath=s3://bucket/backups/",
         "--set-string",
         "backup.serverName=inc-1-1",
@@ -74,7 +76,8 @@ def test_kind_render_keeps_seaweedfs_credentials_and_no_annotation_or_server_nam
 def test_the_role_without_an_arn_fails_to_render() -> None:
     result = subprocess.run(
         ["helm", "template", "t", str(TICKETSCOPE), *_IMAGE_TAGS, "-f",
-         str(TICKETSCOPE / "values-eks.yaml"), "--set-string", "backup.destinationPath=s3://b/"],
+         str(TICKETSCOPE / "values-eks.yaml"), "--set-string", "backup.destinationPath=s3://b/",
+         "--set-string", "mcp.auth.audience=https://ticketscope.test/mcp"],
         capture_output=True, text=True, check=False,
     )  # fmt: skip
     assert result.returncode != 0 and "role-arn" in result.stderr

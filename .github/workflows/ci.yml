@@ -83,6 +83,7 @@ jobs:
             --set-string image.app.tag=lint --set-string image.postgres.tag=18-lint
           helm lint deploy/charts/ticketscope -f deploy/charts/ticketscope/values-eks.yaml \
             --set-string hostname=lint.example.test \
+            --set-string mcp.auth.audience=https://lint.example.test/mcp \
             --set-string image.app.tag=lint --set-string image.postgres.tag=18-lint
       # The platform-chart renders need the dependencies built above.
       - uses: astral-sh/setup-uv@v10.3.3

@@ -44,6 +44,9 @@ RESERVED_ENV_KEYS = {"database.serviceAccount.annotations", "database.instancePl
 TICKETSCOPE_ENV_KEYS = {
     "api.replicas",
     "mcp.replicas",
+    "mcp.auth.enabled",
+    "mcp.auth.issuer",
+    "mcp.auth.audience",
     "database.storage.storageClass",
     "backup.enabled",
     "backup.credentials.inheritFromIAMRole",
@@ -85,6 +88,8 @@ def _platform_eks(*args: str) -> list[str]:
 
 # What eks-deploy.sh adds to values-eks.yaml: the bucket path, the incarnation, the role ARN.
 BACKUP_FACTS = [
+    "--set-string",
+    f"mcp.auth.audience=https://{HOST}/mcp",
     "--set-string",
     "backup.destinationPath=s3://ticketscope-bucket/backups/",
     "--set-string",

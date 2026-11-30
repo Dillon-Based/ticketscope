@@ -1,0 +1,64 @@
+{{- if .Values.mcp.auth.stubIssuer.enabled }}
+{{- /* Test only (epic-mcp-oauth): the kind integrated check mints tokens here. It renders
+only when mcp.auth.stubIssuer.enabled is set, which no environment file does. It holds no
+secret: the key is generated in memory and only the public key is served. */ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ticketscope-stub-issuer
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ticketscope.labels" . | nindent 4 }}
+    app.kubernetes.io/component: stub-issuer
+data:
+  stub-issuer.py: |
+    {{- .Files.Get "files/stub-issuer.py" | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ticketscope-stub-issuer
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "ticketscope.labels" . | nindent 4 }}
+    app.kubernetes.io/component: stub-issuer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: stub-issuer
+  template:
+    metadata:
+      labels:
+        {{- include "ticketscope.labels" . | nindent 8 }}
+        app.kubernetes.io/component: stub-issuer
+    spec:
+      containers:
+        - name: stub-issuer
+          image: {{ include "ticketscope.appImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "/stub/stub-issuer.py"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: STUB_ISSUER_URL
+              value: {{ required "mcp.auth.issuer is required for the stub issuer" .Values.mcp.auth.issuer | quote }}
+            - name: STUB_AUDIENCE
+              value: {{ required "mcp.auth.audience is required for the stub issuer" .Values.mcp.auth.audience | quote }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          volumeMounts:
+            - name: script
+              mountPath: /stub
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: ticketscope-stub-issuer
+---
+{{ include "ticketscope.service" (dict "root" . "component" "stub-issuer") }}
+{{- end }}

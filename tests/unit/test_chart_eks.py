@@ -89,8 +89,6 @@ def _platform_eks(*args: str) -> list[str]:
 # What eks-deploy.sh adds to values-eks.yaml: the bucket path, the incarnation, the role ARN.
 BACKUP_FACTS = [
     "--set-string",
-    f"mcp.auth.audience=https://{HOST}/mcp",
-    "--set-string",
     "backup.destinationPath=s3://ticketscope-bucket/backups/",
     "--set-string",
     "backup.serverName=inc-1-1",
@@ -128,7 +126,6 @@ def _overrides(eks: dict[str, Any], defaults: dict[str, Any], allowed: set[str])
         has_default, default = _default(defaults, key)
         if key.startswith(("snapshot.", "embeddings.", "retrieval.")) or (
             has_default
-            and default not in (None, "", [], {})
             and default != value
             and key not in allowed
             and not key.startswith(PLATFORM_ENV_PREFIXES)

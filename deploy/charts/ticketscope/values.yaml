@@ -94,13 +94,13 @@ mcp:
   # files set `enabled`, `issuer` and `audience` and nothing else here. Tokens are verified
   # locally against the issuer's public signing keys, so the chart holds no secret. With
   # `enabled` true, an empty issuer or audience fails the render. The audience is the public
-  # `/mcp` URL (`https://<hostname>/mcp`), the gate: no scope is checked.
+  # `/mcp` URL. The audience can reference the release hostname using a Helm template.
   auth:
     enabled: false
     issuer: ""
     audience: ""
     # Test only: a stub authorisation server for the kind integrated check, run from the app
-    # image. Set by that check (--set); no environment file sets it, and it renders only when true.
+    # image. The check enables it with --set when auth uses the release's internal stub issuer.
     stubIssuer:
       enabled: false
   # A starting size, not yet measured (story 4.1 records the peak in its PR).

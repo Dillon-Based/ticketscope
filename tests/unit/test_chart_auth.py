@@ -34,11 +34,22 @@ ISSUER = "https://auth.example.test"
 AUDIENCE = "https://ticketscope.example.test/mcp"
 KIND = ["-f", str(TICKETSCOPE / "values-kind.yaml")]
 EKS = ["-f", str(TICKETSCOPE / "values-eks.yaml"), "--set-string", f"hostname={HOST}"]
-HOST_KIND = ["--set", "hostname=ticketscope.kind.internal"]
+DEFAULT_CHART_ARGS = [*_IMAGE_TAGS, "--set", "backup.enabled=false"]
+KIND_ENV_KEYS = TICKETSCOPE_ENV_KEYS | {
+    "hostname",
+    "mcp.tunnelHostname",
+    "backup.destinationPath",
+    "backup.endpointURL",
+    "backup.credentials.copyFrom.namespace",
+    "backup.credentials.copyFrom.secret",
+    "backup.credentials.copyFrom.accessKeyIdKey",
+    "backup.credentials.copyFrom.secretAccessKeyKey",
+}
+STUB = ("--set", "mcp.auth.stubIssuer.enabled=true")
 
 
 def _kind(*args: str) -> list[str]:
-    return _render(TICKETSCOPE, *KIND, *_IMAGE_TAGS, *HOST_KIND, *args)
+    return _render(TICKETSCOPE, *KIND, *_IMAGE_TAGS[:4], *args)
 
 
 def _eks(*args: str) -> list[str]:
@@ -57,10 +68,11 @@ def _on(*extra: str) -> list[str]:
 
 @pytest.mark.criterion("ticketscope--e6-s4--AC-1")
 def test_auth_is_off_by_default_and_the_chart_default_holds_no_issuer() -> None:
-    env = _env(_kind())
-    assert env["TICKETSCOPE_MCP_AUTH_ENABLED"] == "false"
-    assert "TICKETSCOPE_MCP_AUTH_ISSUER" not in env
-    assert "TICKETSCOPE_MCP_AUTH_AUDIENCE" not in env
+    for docs in (_render(TICKETSCOPE, *DEFAULT_CHART_ARGS), _kind()):
+        env = _env(docs)
+        assert env["TICKETSCOPE_MCP_AUTH_ENABLED"] == "false"
+        assert "TICKETSCOPE_MCP_AUTH_ISSUER" not in env
+        assert "TICKETSCOPE_MCP_AUTH_AUDIENCE" not in env
     defaults = _leaves(_load(TICKETSCOPE / "values.yaml"))
     assert defaults["mcp.auth.enabled"] is False
     assert defaults["mcp.auth.issuer"] == "" and defaults["mcp.auth.audience"] == ""
@@ -79,8 +91,11 @@ def test_auth_on_passes_issuer_and_audience_to_the_mcp_container() -> None:
 @pytest.mark.parametrize(
     ("blank", "name"), [("issuer", "mcp.auth.issuer"), ("audience", "mcp.auth.audience")]
 )
-def test_auth_on_with_a_missing_issuer_or_audience_fails_the_render(blank: str, name: str) -> None:
-    sets = {"issuer": ISSUER, "audience": AUDIENCE, blank: ""}
+@pytest.mark.parametrize("value", ["", "   "])
+def test_auth_on_with_a_missing_issuer_or_audience_fails_the_render(
+    blank: str, name: str, value: str
+) -> None:
+    sets = {"issuer": ISSUER, "audience": AUDIENCE, blank: value}
     result = _template(
         TICKETSCOPE, *_IMAGE_TAGS, *_on(),
         "--set-string", f"mcp.auth.issuer={sets['issuer']}",
@@ -101,13 +116,17 @@ def test_an_environment_file_overriding_a_product_default_is_refused() -> None:
     defaults = _leaves(_load(TICKETSCOPE / "values.yaml"))
     stray = _leaves(
         {
-            "mcp": {"auth": {"stubIssuer": {"enabled": True}, "enabled": True}},
+            "mcp": {
+                "auth": {"stubIssuer": {"enabled": True}, "enabled": True},
+                "hosts": ["extra.example.test"],
+            },
             "snapshot": {"version": "x"},
             "retrieval": {"defaultMode": "keyword"},
         }
     )
-    assert _overrides(stray, defaults, TICKETSCOPE_ENV_KEYS) == [
+    assert _overrides(stray, defaults, KIND_ENV_KEYS) == [
         "mcp.auth.stubIssuer.enabled",
+        "mcp.hosts",
         "snapshot.version",
         "retrieval.defaultMode",
     ]
@@ -115,47 +134,54 @@ def test_an_environment_file_overriding_a_product_default_is_refused() -> None:
 
 @pytest.mark.criterion("ticketscope--e6-s4--AC-1")
 def test_the_environment_files_set_only_the_auth_facts_and_no_stub() -> None:
-    for name in ("values-kind.yaml", "values-eks.yaml"):
+    for name, allowed in (
+        ("values-kind.yaml", KIND_ENV_KEYS),
+        ("values-eks.yaml", TICKETSCOPE_ENV_KEYS),
+    ):
         leaves = _leaves(_load(TICKETSCOPE / name))
         auth = {k for k in leaves if k.startswith("mcp.auth.")}
-        assert auth <= {"mcp.auth.enabled", "mcp.auth.issuer", "mcp.auth.audience"}, (name, auth)
-        assert (
-            _overrides(leaves, _leaves(_load(TICKETSCOPE / "values.yaml")), TICKETSCOPE_ENV_KEYS)
-            == []
-        )
+        assert auth == {"mcp.auth.enabled", "mcp.auth.issuer", "mcp.auth.audience"}, (name, auth)
+        assert not (set(leaves) - allowed), (name, set(leaves) - allowed)
 
 
 @pytest.mark.criterion("ticketscope--e6-s4--AC-1")
-def test_eks_renders_auth_on_with_the_real_issuer_and_the_live_audience() -> None:
-    env = _env(_eks())
+@pytest.mark.parametrize("hostname", [HOST, "another.example.test"])
+def test_eks_renders_auth_on_with_the_real_issuer_and_the_live_audience(hostname: str) -> None:
+    env = _env(_eks("--set-string", f"hostname={hostname}"))
     assert env["TICKETSCOPE_MCP_AUTH_ENABLED"] == "true"
     assert env["TICKETSCOPE_MCP_AUTH_ISSUER"] == "https://euphoric-oath-33-sandbox.authkit.app"
-    assert env["TICKETSCOPE_MCP_AUTH_AUDIENCE"] == f"https://{HOST}/mcp"
+    assert env["TICKETSCOPE_MCP_AUTH_AUDIENCE"] == f"https://{hostname}/mcp"
     assert not env["TICKETSCOPE_MCP_AUTH_ISSUER"].endswith("/")
 
 
 @pytest.mark.criterion("ticketscope--e6-s4--AC-1")
 def test_eks_without_the_audience_fails_the_render() -> None:
-    role = "database.serviceAccount.annotations.eks\\.amazonaws\\.com/role-arn=arn:x"
     result = _template(
-        TICKETSCOPE, *EKS, *_IMAGE_TAGS[:4],
-        "--set-string", "backup.destinationPath=s3://b/", "--set-string", role,
-    )  # fmt: skip
+        TICKETSCOPE, *EKS, *_IMAGE_TAGS[:4], *BACKUP_FACTS, "--set-string", "mcp.auth.audience="
+    )
     assert result.returncode != 0 and "mcp.auth.audience is required" in result.stderr
 
 
 @pytest.mark.criterion("ticketscope--e6-s4--AC-1")
-def test_no_stub_issuer_renders_by_default_on_kind_or_on_eks() -> None:
+def test_no_stub_issuer_renders_by_default_or_with_an_external_issuer() -> None:
     on = _on(
         "--set-string", f"mcp.auth.issuer={ISSUER}", "--set-string", f"mcp.auth.audience={AUDIENCE}"
     )
-    for docs in (_kind(), _eks(), _kind(*on)):
+    for docs in (
+        _render(TICKETSCOPE, *DEFAULT_CHART_ARGS),
+        _render(TICKETSCOPE, *DEFAULT_CHART_ARGS, *STUB),
+        _kind(),
+        _kind(*STUB),
+        _eks(),
+        _eks(*STUB),
+        _kind(*on, *STUB),
+    ):
         assert "stub-issuer" not in "\n".join(docs)
 
 
 @pytest.mark.criterion("ticketscope--e6-s4--AC-1")
 def test_the_stub_issuer_renders_on_kind_only_when_asked_and_holds_no_secret() -> None:
-    docs = _kind(*_on("--set", "mcp.auth.stubIssuer.enabled=true"))
+    docs = _kind(*_on(*STUB))
     [deploy] = _docs(docs, "Deployment", "ticketscope-stub-issuer")
     assert 'command: ["python", "/stub/stub-issuer.py"]' in deploy
     assert "secretKeyRef" not in deploy
@@ -164,7 +190,8 @@ def test_the_stub_issuer_renders_on_kind_only_when_asked_and_holds_no_secret() -
     assert "oauth-authorization-server" in config
     assert "PRIVATE KEY" not in config and "private_bytes" not in config
     env = _env(docs)
-    assert env["TICKETSCOPE_MCP_AUTH_ISSUER"] == ("http://ticketscope-stub-issuer.ticketscope.svc")
+    assert env["TICKETSCOPE_MCP_AUTH_ISSUER"] == "http://ticketscope-stub-issuer.ticketscope.svc"
+    assert env["TICKETSCOPE_MCP_AUTH_AUDIENCE"] == "http://ticketscope.kind.internal/mcp"
 
 
 @pytest.mark.criterion("ticketscope--e6-s4--AC-1")
@@ -174,7 +201,7 @@ def test_auth_adds_no_secret_to_the_chart() -> None:
             r"kind: Secret\nmetadata:\n  name: (\S+)", "\n".join(_docs(docs, "Secret"))
         )
 
-    on = _kind(*_on("--set", "mcp.auth.stubIssuer.enabled=true"))
+    on = _kind(*_on(*STUB))
     assert names(on) == names(_kind()) == ["ticketscope-db-ro"]
     assert "secretKeyRef" not in _docs(on, "Deployment", "ticketscope-mcp")[0]
     assert not any("SECRET" in key or "KEY" in key for key in _env(on))

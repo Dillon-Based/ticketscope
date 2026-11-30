@@ -113,8 +113,8 @@ skips a check, and it would refuse to start anyway. */}}
   value: {{ $auth.enabled | quote }}
 {{- if $auth.enabled }}
 - name: TICKETSCOPE_MCP_AUTH_ISSUER
-  value: {{ required "mcp.auth.issuer is required when mcp.auth.enabled is true" $auth.issuer | quote }}
+  value: {{ required "mcp.auth.issuer is required when mcp.auth.enabled is true" ($auth.issuer | default "" | trim) | quote }}
 - name: TICKETSCOPE_MCP_AUTH_AUDIENCE
-  value: {{ required "mcp.auth.audience is required when mcp.auth.enabled is true" $auth.audience | quote }}
+  value: {{ required "mcp.auth.audience is required when mcp.auth.enabled is true" (tpl ($auth.audience | default "") . | trim) | quote }}
 {{- end }}
 {{- end }}

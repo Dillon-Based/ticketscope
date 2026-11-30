@@ -98,11 +98,13 @@ stage:
 - `dns_visible` waits on the zone's own name servers before `dns_public` asks the public resolver,
   because a resolver asked too early caches the missing record.
 
-The smoke check (`tests/eks`) gets a search result from the page, lists `/mcp` tools and calls
-`search_similar_issues`, and compares the load Job's issue count with the `Issues:` line of the
-pinned snapshot's Release. A red smoke check fails the run and leaves the environment up until
-its expiry, when the `expire` job dispatches `env-down`; read the job log, fix, and re-dispatch only after tearing down, or by hand against
-the same environment.
+The smoke check (`tests/eks`) gets a search result from the page, checks that `/mcp` challenges a
+tokenless request and that OAuth metadata names the configured issuer, and compares the load
+Job's issue count with the `Issues:` line of the pinned snapshot's Release. The live Claude
+Desktop session verifies the authenticated tool call. A red smoke check fails the run and
+leaves the environment up until its expiry, when the `expire` job dispatches `env-down`.
+Read the job log and fix the problem, then rerun the smoke check by hand against the same
+environment or tear it down before re-dispatching `env-up`.
 
 ## Tear down by hand, in AD-24 order
 

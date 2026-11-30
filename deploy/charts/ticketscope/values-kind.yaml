@@ -12,7 +12,7 @@ mcp:
   auth:
     enabled: false
     issuer: http://ticketscope-stub-issuer.ticketscope.svc
-    audience: https://ticketscope.kind.internal/mcp
+    audience: 'http://{{ .Values.hostname }}/mcp'
 
 database:
   storage:

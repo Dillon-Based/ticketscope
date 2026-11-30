@@ -12,7 +12,7 @@ review: 'quick'
 review_source: 'pinned'
 lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context: []
 warnings: []
 deferred: []
@@ -30,13 +30,10 @@ deferred: []
 
 ## Implementation Notes
 
-Oneshot, implemented in the main session (the diff is mostly tests and a small stub). Decisions:
-- `mcp.auth.audience` for EKS carries the hostname, so like `hostname` it is not committed: `scripts/eks-deploy.sh` sets it to `https://<hostname>/mcp`; `values-eks.yaml` holds `enabled: true` and the AuthKit issuer the spike recorded. An EKS render without the audience fails (required).
-- "Refuses an environment file that overrides a product default" is the existing `_overrides` check in `tests/unit/test_chart_eks.py` (Helm cannot tell which file set a key). `mcp.auth.{enabled,issuer,audience}` are added to its allowed environment keys; `mcp.auth.stubIssuer.enabled` is not, so a file that sets it is flagged.
-- Stub issuer: `templates/stub-issuer.yaml` (ConfigMap, Deployment, Service) renders only with `mcp.auth.stubIssuer.enabled=true` (set by the story-5 check with `--set`); it runs `files/stub-issuer.py` from the app image. Helm cannot read `tests/mcp/stub_issuer.py` outside the chart, so the chart carries a small self-contained server imitating the same claims.
-- The mcp HTTPRoute lacked AD-14's `/.well-known/oauth-protected-resource` match; it now has it (Exact), so the fixed table holds on the public host (R2).
-- `.github/workflows/ci.yml` EKS `helm lint` passes the audience; existing EKS render tests pass it too.
-- Files: `deploy/charts/ticketscope/{values.yaml,values-kind.yaml,values-eks.yaml,templates/_helpers.tpl,templates/mcp.yaml,templates/stub-issuer.yaml,files/stub-issuer.py}`, `scripts/eks-deploy.sh`, `.github/workflows/ci.yml`, `tests/unit/test_chart_auth.py` (new), and audience args in `tests/unit/test_chart_{eks,backup}.py`, `tests/unit/test_backup_irsa.py`.
+- The kind and EKS values each derive the audience from the release hostname. Kind uses HTTP and ships with auth off. EKS uses HTTPS, enables auth with the AuthKit issuer from the spike, and reuses the hostname that `scripts/eks-deploy.sh` already supplies.
+- The chart tests enforce the environment key allowlists and catch changes to empty product defaults such as `mcp.hosts`. The charts CI job runs those checks and the rendered stub process tests.
+- The opt-in stub requires auth on and an issuer URL that identifies the stub Service in the release namespace. The ConfigMap runs the self-contained `files/stub-issuer.py` from the app image. The tests compare its claims to the stub in `tests/mcp/` and run the chart script through the real token verifier.
+- The MCP HTTPRoute includes AD-14's exact `/.well-known/oauth-protected-resource` match. The public EKS smoke checks the tokenless challenge and the metadata against the EKS chart values. The authenticated live tool call is part of the Claude Desktop session in story 6.7.
 
 ## Review Triage Log
 
@@ -51,21 +48,32 @@ Oneshot, implemented in the main session (the diff is mostly tests and a small s
   - `[low]` `[patch]` neither-set refusal assertion too loose — now asserts `mcp.auth.issuer is required`.
   - `[low]` `[reject]` AC keys not in ticket — the ticket has no numbered ACs; the `e6-s4` keys follow stories 6.2/6.3's convention.
 
+### 2026-11-30 — Follow-up review pass
+
+- verdicts: 8 findings — high 1, medium 5, low 2, false 0, maybe-false 0
+- findings:
+  - `[high]` `[patch]` The EKS smoke sent an unauthenticated tool call after the chart enabled auth. It now checks the expected 401 challenge and public metadata with the issuer from the EKS values, so the credential-free smoke can pass before the backup.
+  - `[medium]` `[patch]` The opt-in flag could render the stub alongside an external issuer. The template now requires enabled auth and the release's internal stub Service URL, which the EKS and default renders do not use.
+  - `[medium]` `[patch]` Kind advertised an HTTPS audience on its HTTP Gateway. The kind audience uses HTTP and resolves the configured hostname. EKS derives the HTTPS audience from its hostname in the environment values.
+  - `[medium]` `[patch]` Helm accepted whitespace-only auth settings that the process refused. The render trims both settings before validation and rejects blank values.
+  - `[medium]` `[patch]` The environment guard exempted empty product defaults. The guard now catches overrides such as `mcp.hosts`, and both environment files are checked against explicit allowlists.
+  - `[medium]` `[patch]` The charts job did not run the auth tests. It now runs both auth modules with Helm installed and passes the required EKS backup values for lint.
+  - `[low]` `[patch]` The subprocess test's wrong-audience token failed at the algorithm check. The test now passes the same valid RS256 token to a verifier configured for another audience and requires `bad_audience`.
+  - `[low]` `[patch]` The automation notes used terminology that conflicts with the repository instructions. Their descriptions now refer to the test expansion.
+
+## Verification
+
+- Run the `charts` job's Helm lint and chart render tests from `.github/workflows/ci.yml`.
+- Run `uv run pytest tests/unit/test_backup_irsa.py tests/unit/test_env_up_workflow.py tests/mcp -q`.
+- Run `scripts/check.sh` and confirm `check: all passed`.
+
 ## Auto Run Result
 
 Status: built
 
-- Summary: mcp auth is turned on by chart values. `values.yaml` holds `mcp.auth` (off); `values-kind.yaml` and `values-eks.yaml` hold enabled, issuer, audience only (EKS: on, AuthKit issuer from the spike; the audience carries the hostname, so `scripts/eks-deploy.sh` sets it). The mcp Deployment gets `TICKETSCOPE_MCP_AUTH_*`; auth on with an empty issuer or audience fails the render; an opt-in, test-only stub-issuer workload renders only with `mcp.auth.stubIssuer.enabled`; no Secret is added; the mcp route now carries AD-14's well-known match.
-- Files: see Implementation Notes.
-- Review: 1 patch (stub drift guard, found a missing `sid` claim), 2 test-tightening patches, 3 rejected lows and 1 false with reasons in the triage log; none deferred.
-- Follow-up review recommended: false (no high patched; one medium).
-- Verification: `scripts/check.sh` passed (ruff, pyright, lint-imports, pytest, README table, terraform, actionlint, shellcheck); chart auth/EKS/backup/mcp tests pass; `helm lint` of both environments passes. Platform-chart render tests skip locally (dependencies not built); kind and charts CI jobs not run here.
-- Residual risks: the kind stub workload is untested on a cluster until story 5; the `python` command in the app image is assumed on PATH; a live EKS deploy needs `--set mcp.auth.audience` from eks-deploy.sh, which was not exercised.
-- Operator actions: none for this ticket.
-
-## Verification
-
-**Commands:**
-- `uv run pytest tests/unit/test_chart_auth.py tests/unit/test_chart_eks.py tests/unit/test_chart_backup.py tests/unit/test_backup_irsa.py tests/unit/test_chart_mcp.py -q` -- expected: pass
-- `scripts/check.sh` -- expected: `check: all passed`
-- `helm lint deploy/charts/ticketscope -f deploy/charts/ticketscope/values-eks.yaml --set-string hostname=lint.example.test --set-string mcp.auth.audience=https://lint.example.test/mcp --set-string image.app.tag=lint --set-string image.postgres.tag=18-lint` -- expected: 0 charts failed
+- EKS enables MCP auth with the recorded AuthKit issuer and derives its audience from the deployed hostname. The kind values provide an HTTP audience and an opt-in local issuer. The chart rejects blank auth inputs, declares no auth Secret, and includes the fixed metadata route.
+- `deploy/charts/ticketscope/` defines, validates, and renders auth and the local stub. `scripts/eks-deploy.sh` supplies the shared hostname. `.github/workflows/ci.yml` runs the render and stub tests.
+- `tests/eks/test_public_smoke.py` and `docs/runbooks/env-up.md` cover the credential-free EKS smoke. `tests/unit/test_chart_auth.py`, `test_chart_stub_issuer_runs.py`, and the existing EKS and backup render tests cover the chart and the stub. The two automation notes record the stub test expansion.
+- Review patched one high, five medium, and two low findings. Verification also replaced the pending stub fixture's fixed sleep with the shared readiness helper.
+- Helm lint passed for both charts in both environments. All 106 chart tests and 114 focused backup, workflow, and MCP tests passed. `scripts/check.sh` passed with all 1,823 selected tests, the README table check, offline Terraform validation, and workflow and shell lint.
+- Follow-up review recommended. The EKS smoke passed against the real MCP ASGI app using rendered values. The live HTTPS Gateway and the in-cluster kind stub remain for stories 6.7 and 6.5 respectively.

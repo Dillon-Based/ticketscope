@@ -1,7 +1,8 @@
-{{- if .Values.mcp.auth.stubIssuer.enabled }}
-{{- /* Test only (epic-mcp-oauth): the kind integrated check mints tokens here. It renders
-only when mcp.auth.stubIssuer.enabled is set, which no environment file does. It holds no
-secret: the key is generated in memory and only the public key is served. */ -}}
+{{- $auth := .Values.mcp.auth }}
+{{- $serviceIssuer := printf "http://ticketscope-stub-issuer.%s.svc" .Release.Namespace }}
+{{- if and $auth.enabled $auth.stubIssuer.enabled (eq ($auth.issuer | default "" | trim) $serviceIssuer) }}
+{{- /* The kind check opts in and selects this release's internal issuer. The key is
+generated in memory and only the public key is served. */ -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -44,9 +45,9 @@ spec:
               containerPort: 8080
           env:
             - name: STUB_ISSUER_URL
-              value: {{ required "mcp.auth.issuer is required for the stub issuer" .Values.mcp.auth.issuer | quote }}
+              value: {{ $serviceIssuer | quote }}
             - name: STUB_AUDIENCE
-              value: {{ required "mcp.auth.audience is required for the stub issuer" .Values.mcp.auth.audience | quote }}
+              value: {{ tpl ($auth.audience | default "") . | trim | quote }}
           readinessProbe:
             httpGet:
               path: /healthz

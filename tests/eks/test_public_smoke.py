@@ -6,7 +6,6 @@ and, for the issue count, `kubectl` on a kubeconfig that reads the `ticketscope`
 `env-up` runs it after `eks-deploy.sh` has already waited for the page, so nothing here waits.
 """
 
-import asyncio
 import json
 import os
 import re
@@ -15,17 +14,15 @@ from urllib.parse import urlencode
 
 import httpx2
 import pytest
-from mcp import Client
-from mcp.client.streamable_http import streamable_http_client
+import yaml
 
 from tests.factories import form_payload
-from tests.target import snapshot_pin
+from tests.target import REPO, snapshot_pin
 
 pytestmark = pytest.mark.eks
 
 NAMESPACE = os.environ.get("TICKETSCOPE_NAMESPACE", "ticketscope")
 QUERY = "launcher crash"
-TOOL = "search_similar_issues"
 ISSUES_IN_REPORT = re.compile(r"load report: .*?\bissues=(\d+)")
 ISSUES_IN_RELEASE = re.compile(r"Issues:\s*(\d+)")
 
@@ -51,19 +48,25 @@ def test_the_page_answers_a_search_over_https() -> None:
 
 
 @pytest.mark.criterion("ticketscope--e5-s3--AC-1")
-def test_mcp_lists_the_tool_and_answers_a_search_over_https() -> None:
-    async def run() -> tuple[list[str], dict[str, object]]:
-        async with Client(streamable_http_client(f"{_public_url()}/mcp")) as client:
-            names = [tool.name for tool in (await client.list_tools()).tools]
-            result = await client.call_tool(TOOL, {"query": QUERY})
-        assert not result.is_error, result
-        assert result.structured_content is not None
-        return names, result.structured_content
+@pytest.mark.criterion("ticketscope--e6-s4--AC-2")
+def test_mcp_challenges_tokenless_requests_and_serves_oauth_metadata_over_https() -> None:
+    base = _public_url()
+    resource = f"{base}/mcp"
+    metadata_url = f"{base}/.well-known/oauth-protected-resource"
+    values_path = REPO / "deploy/charts/ticketscope/values-eks.yaml"
+    issuer = yaml.safe_load(values_path.read_text(encoding="utf-8"))["mcp"]["auth"]["issuer"]
 
-    names, body = asyncio.run(run())
-    assert TOOL in names
-    results = body["results"]
-    assert isinstance(results, list) and results, "the MCP search returned no results"
+    with httpx2.Client(timeout=30) as client:
+        refused = client.get(resource)
+        assert refused.status_code == 401, refused.text[:500]
+        assert refused.headers["WWW-Authenticate"] == f'Bearer resource_metadata="{metadata_url}"'
+
+        metadata = client.get(metadata_url)
+        assert metadata.status_code == 200, metadata.text[:500]
+        body = metadata.json()
+        assert body["resource"] == resource
+        assert body["authorization_servers"] == [issuer]
+        assert body["bearer_methods_supported"] == ["header"]
 
 
 def _restored_count() -> int:

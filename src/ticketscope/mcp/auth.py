@@ -12,7 +12,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 import httpx2
@@ -105,10 +105,14 @@ class KeyCache:
                 return self._keys[kid]
             if self._attempted_at is not None and now - self._attempted_at < MIN_REFETCH_SECONDS:
                 return self._known_or_raise(kid, fresh)
+            # A fill of an empty or expired cache leaves the window open, so the first unknown
+            # `kid` after it (a rotation) refetches at once; a refetch and a failure start it.
             self._attempted_at = now
             try:
                 self._keys = await self._fetch()
                 self._filled_at = now
+                if not fresh:
+                    self._attempted_at = None
             except KeysUnavailableError:
                 if kid in self._keys:
                     return self._keys[kid]
@@ -131,21 +135,45 @@ class KeyCache:
             async with asyncio.timeout(FETCH_TIMEOUT_SECONDS):
                 discovery = await self._http.get(self._issuer + DISCOVERY_PATH)
                 discovery.raise_for_status()
-                jwks_uri = discovery.json()["jwks_uri"]
+                document = discovery.json()
+                issuer = document["issuer"]
+                jwks_uri = document["jwks_uri"]
+                if not isinstance(issuer, str) or issuer.rstrip("/") != self._issuer:
+                    raise KeysUnavailableError("issuer mismatch")
                 if not isinstance(jwks_uri, str):
                     raise KeysUnavailableError("bad jwks_uri")
+                if urlsplit(self._issuer).scheme == "https" and (
+                    urlsplit(jwks_uri).scheme != "https"
+                ):
+                    raise KeysUnavailableError("insecure jwks_uri")
                 response = await self._http.get(jwks_uri)
                 response.raise_for_status()
                 entries = response.json()["keys"]
-            keys: dict[str, Any] = {}
-            for entry in entries:
-                if entry.get("kty") == "RSA" and isinstance(entry.get("kid"), str):
-                    keys[entry["kid"]] = RSAAlgorithm.from_jwk(json.dumps(entry))
+            keys = _usable_keys(entries)
+            if not keys:
+                raise KeysUnavailableError("no usable key")
         except KeysUnavailableError:
             raise
         except Exception as error:
             raise KeysUnavailableError(type(error).__name__) from error
         return keys
+
+
+def _usable_keys(entries: Any) -> dict[str, Any]:
+    """The RSA signing keys of a JWKS; an entry that does not parse or is not `sig` is skipped."""
+    keys: dict[str, Any] = {}
+    if not isinstance(entries, list):
+        return keys
+    for entry in cast("list[Any]", entries):
+        try:
+            if entry["kty"] != "RSA" or entry.get("use", "sig") != "sig":
+                continue
+            kid = entry["kid"]
+            if isinstance(kid, str):
+                keys[kid] = RSAAlgorithm.from_jwk(json.dumps(entry))
+        except Exception:
+            continue
+    return keys
 
 
 class TokenVerifier:
@@ -192,16 +220,25 @@ class TokenVerifier:
             raise InvalidTokenError("invalid") from error
 
 
-def _bearer(scope: Scope) -> str | InvalidTokenError | None:
-    """The token; None when no Authorization header; an error for a header that is not bearer."""
+@dataclass(frozen=True)
+class _Refusal:
+    status: int
+    reason: str
+    error: str | None
+
+
+def _bearer(scope: Scope) -> str | _Refusal:
+    """The token, or the refusal for a request that carries none (RFC 6750)."""
     values = [v for k, v in scope["headers"] if k == b"authorization"]
     if not values:
-        return None
+        return _Refusal(401, "no_token", None)
     if len(values) > 1:
-        return InvalidTokenError("malformed")
+        return _Refusal(400, "duplicate_header", "invalid_request")
     scheme, _, token = values[0].decode("latin-1").partition(" ")
-    if scheme.lower() != "bearer" or not token or " " in token:
-        return InvalidTokenError("malformed")
+    if scheme.lower() != "bearer":
+        return _Refusal(401, "not_bearer", None)
+    if not token or " " in token:
+        return _Refusal(401, "malformed", "invalid_token")
     return token
 
 
@@ -222,17 +259,13 @@ class AuthMiddleware:
             await self.app(scope, receive, send)
             return
         found = _bearer(scope)
-        if found is None:
-            logger.info("auth refused reason=no_token")
-            await self._reply(send, 401, self._challenge)
-            return
-        if isinstance(found, InvalidTokenError):
-            await self._refuse(send, found.reason)
+        if isinstance(found, _Refusal):
+            await self._refuse(send, found)
             return
         try:
             await self._verifier.verify(found)
         except InvalidTokenError as error:
-            await self._refuse(send, error.reason)
+            await self._refuse(send, _Refusal(401, error.reason, "invalid_token"))
             return
         except KeysUnavailableError:
             logger.warning("auth keys unavailable")
@@ -240,9 +273,12 @@ class AuthMiddleware:
             return
         await self.app(scope, receive, send)
 
-    async def _refuse(self, send: Send, reason: str) -> None:
-        logger.info("auth refused reason=%s", reason)
-        await self._reply(send, 401, f'{self._challenge}, error="invalid_token"')
+    async def _refuse(self, send: Send, refusal: _Refusal) -> None:
+        logger.info("auth refused reason=%s", refusal.reason)
+        challenge = self._challenge
+        if refusal.error is not None:
+            challenge = f'{challenge}, error="{refusal.error}"'
+        await self._reply(send, refusal.status, challenge)
 
     @staticmethod
     async def _reply(send: Send, status: int, challenge: str | None) -> None:

@@ -31,6 +31,8 @@ class StubIssuer:
         self.audience = audience
         self.requests: list[str] = []
         self.down = False
+        self.discovery: dict[str, Any] | None = None
+        self.extra_entries: list[dict[str, Any]] = []
         self._keys: dict[str, rsa.RSAPrivateKey] = {}
         self.current_kid = ""
         self.rotate()
@@ -83,16 +85,19 @@ class StubIssuer:
                     "e": _b64(numbers.e),
                 }
             )
-        return {"keys": keys}
+        return {"keys": [*keys, *self.extra_entries]}
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request.url.path)
         if self.down:
             raise httpx2.ConnectError("issuer down")
         if request.url.path == "/.well-known/oauth-authorization-server":
-            return httpx2.Response(
-                200, json={"issuer": self.issuer, "jwks_uri": f"{self.issuer}/jwks"}
+            document = (
+                self.discovery
+                if self.discovery is not None
+                else {"issuer": self.issuer, "jwks_uri": f"{self.issuer}/jwks"}
             )
+            return httpx2.Response(200, json=document)
         if request.url.path == "/jwks":
             return httpx2.Response(200, json=self.jwks())
         return httpx2.Response(404)

@@ -5,7 +5,7 @@ holds no database connection (AD-3). The MCP SDK emits the tool span on the glob
 """
 
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import unquote
 
 import httpx2
 import uvicorn
@@ -41,8 +41,17 @@ def _auth_config(settings: Settings) -> AuthConfig | None:
 
 def _is_absolute_http_url(value: str) -> bool:
     # http is allowed for the kind stub issuer; the EKS values use https.
-    parts = urlsplit(value)
-    return parts.scheme in ("http", "https") and bool(parts.netloc)
+    try:
+        url = httpx2.URL(value)
+    except httpx2.InvalidURL:
+        return False
+    port = url.port
+    return (
+        url.is_absolute_url
+        and url.scheme in ("http", "https")
+        and not any(char.isspace() for char in unquote(url.raw_host))
+        and (port is None or 0 <= port <= 65535)
+    )
 
 
 def main() -> None:

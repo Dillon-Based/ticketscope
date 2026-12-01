@@ -12,7 +12,7 @@ review: 'quick'
 review_source: 'pinned'
 lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context: []
 warnings: []
 deferred: []
@@ -61,19 +61,29 @@ deferred: []
   - `[low]` `[patch]` The subprocess test's wrong-audience token failed at the algorithm check. The test now passes the same valid RS256 token to a verifier configured for another audience and requires `bad_audience`.
   - `[low]` `[patch]` The automation notes used terminology that conflicts with the repository instructions. Their descriptions now refer to the test expansion.
 
+### 2026-11-30 — Follow-up review pass 2
+
+- verdicts: 4 findings — high 0, medium 1, low 3, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` The EKS smoke kept the `e5-s3--AC-1` tag though it no longer lists tools or calls one, so `live_results.py` would report that criterion passing falsely — removed the tag; the test keeps `e6-s4--AC-2`.
+  - `[low]` `[reject]` carried: kind values hard-code the namespace in the issuer — inert while auth is off; rejected in the first pass, code unchanged.
+  - `[low]` `[reject]` carried: stub flag renders nothing without a matching issuer — deliberate operator flag; a render failure adds a branch for a case nobody meets in everyday use.
+  - `[low]` `[reject]` the stub process test binds 127.0.0.1 and not the Service URL — the Service port wiring is covered by the render-string check; a kind run in story 6.5 exercises it for real.
+
 ## Verification
 
 - Run the `charts` job's Helm lint and chart render tests from `.github/workflows/ci.yml`.
 - Run `uv run pytest tests/unit/test_backup_irsa.py tests/unit/test_env_up_workflow.py tests/mcp -q`.
 - Run `scripts/check.sh` and confirm `check: all passed`.
 
+
 ## Auto Run Result
 
 Status: built
 
-- EKS enables MCP auth with the recorded AuthKit issuer and derives its audience from the deployed hostname. The kind values provide an HTTP audience and an opt-in local issuer. The chart rejects blank auth inputs, declares no auth Secret, and includes the fixed metadata route.
-- `deploy/charts/ticketscope/` defines, validates, and renders auth and the local stub. `scripts/eks-deploy.sh` supplies the shared hostname. `.github/workflows/ci.yml` runs the render and stub tests.
-- `tests/eks/test_public_smoke.py` and `docs/runbooks/env-up.md` cover the credential-free EKS smoke. `tests/unit/test_chart_auth.py`, `test_chart_stub_issuer_runs.py`, and the existing EKS and backup render tests cover the chart and the stub. The two automation notes record the stub test expansion.
-- Review patched one high, five medium, and two low findings. Verification also replaced the pending stub fixture's fixed sleep with the shared readiness helper.
-- Helm lint passed for both charts in both environments. All 106 chart tests and 114 focused backup, workflow, and MCP tests passed. `scripts/check.sh` passed with all 1,823 selected tests, the README table check, offline Terraform validation, and workflow and shell lint.
-- Follow-up review recommended. The EKS smoke passed against the real MCP ASGI app using rendered values. The live HTTPS Gateway and the in-cluster kind stub remain for stories 6.7 and 6.5 respectively.
+- Summary: the ticketscope chart turns MCP auth on by values. `values.yaml` holds auth off; kind and EKS hold the environment facts; the mcp Deployment receives `TICKETSCOPE_MCP_AUTH_*`; the render refuses blank issuer or audience and environment overrides of product defaults; an opt-in stub issuer renders only for kind with auth on. No Secret is added and the route table is unchanged apart from AD-14's metadata path.
+- Files changed: `deploy/charts/ticketscope/` (values, templates, `files/stub-issuer.py`), `.github/workflows/ci.yml` (auth tests in the charts job), `tests/unit/test_chart_auth.py`, `test_chart_stub_issuer_runs.py`, `test_chart_eks.py`, `tests/eks/test_public_smoke.py` (credential-free 401 and metadata smoke), `docs/runbooks/env-up.md`.
+- Review this pass: 1 patch (medium; dropped the stale `e5-s3--AC-1` tag from the EKS smoke), 3 rejected lows with reasons in the triage log, 0 deferred.
+- Verification: helm lint passed for the kind and EKS values; 106 chart tests, 114 focused backup, workflow and MCP tests, and `scripts/check.sh` (`check: all passed`) passed.
+- Residual risks: the live HTTPS Gateway and the in-cluster kind stub are exercised in stories 6.7 and 6.5.
+- Follow-up review recommended: false.

@@ -34,7 +34,6 @@ def _public_url() -> str:
     return url
 
 
-@pytest.mark.criterion("ticketscope--e5-s3--AC-1")
 def test_the_page_answers_a_search_over_https() -> None:
     response = httpx2.post(
         f"{_public_url()}/",
@@ -47,7 +46,6 @@ def test_the_page_answers_a_search_over_https() -> None:
     assert '<li class="result"' in response.text, "the page returned no result rows"
 
 
-@pytest.mark.criterion("ticketscope--e5-s3--AC-1")
 @pytest.mark.criterion("ticketscope--e6-s4--AC-2")
 def test_mcp_challenges_tokenless_requests_and_serves_oauth_metadata_over_https() -> None:
     base = _public_url()
@@ -138,7 +136,6 @@ def _release_count() -> int:
     return int(found.group(1))
 
 
-@pytest.mark.criterion("ticketscope--e5-s3--AC-1")
 def test_the_loaded_issue_count_equals_the_pinned_releases_count() -> None:
     loaded, published = _load_report_count(), _release_count()
     assert loaded == published, f"loaded {loaded} issues, the Release publishes {published}"

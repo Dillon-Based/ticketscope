@@ -103,3 +103,18 @@ spec:
       port: 80
       targetPort: http
 {{- end }}
+
+{{/* Auth env for mcp (epic-mcp-oauth, AD-25). Off renders only the flag, so mcp starts as it
+did before auth. On, an empty issuer or audience fails the render: mcp has no default that
+skips a check, and it would refuse to start anyway. */}}
+{{- define "ticketscope.mcpAuthEnv" -}}
+{{- $auth := .Values.mcp.auth -}}
+- name: TICKETSCOPE_MCP_AUTH_ENABLED
+  value: {{ $auth.enabled | quote }}
+{{- if $auth.enabled }}
+- name: TICKETSCOPE_MCP_AUTH_ISSUER
+  value: {{ required "mcp.auth.issuer is required when mcp.auth.enabled is true" ($auth.issuer | default "" | trim) | quote }}
+- name: TICKETSCOPE_MCP_AUTH_AUDIENCE
+  value: {{ required "mcp.auth.audience is required when mcp.auth.enabled is true" (tpl ($auth.audience | default "") . | trim) | quote }}
+{{- end }}
+{{- end }}

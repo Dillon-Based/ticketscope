@@ -1,12 +1,17 @@
 # EKS: environment facts only (AD-25): storage class, replica counts and the backup switch.
 # The hostname and the ECR image repositories carry the domain or the account id, so
 # scripts/eks-deploy.sh sets them (hostname, image.app.repository, image.postgres.repository).
-# Auth is off: no auth key exists until epic 6.
+# Auth is on (epic-mcp-oauth): the issuer is the WorkOS AuthKit domain the spike recorded.
+# The audience uses the same hostname as the Gateway route.
 api:
   replicas: 1
 
 mcp:
   replicas: 1
+  auth:
+    enabled: true
+    issuer: https://euphoric-oath-33-sandbox.authkit.app
+    audience: 'https://{{ .Values.hostname }}/mcp'
 
 database:
   # Two instances on two nodes: the failure drill loses a node (R10).

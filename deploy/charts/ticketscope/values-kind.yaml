@@ -7,6 +7,12 @@ mcp:
   replicas: 2
   # Stand-in; kind-up.sh TUNNEL_HOSTNAME overrides it.
   tunnelHostname: tunnel.ticketscope.test
+  # Auth is off for the plain kind release; the integrated check turns it on with --set and
+  # deploys the stub issuer (mcp.auth.stubIssuer.enabled), which serves this issuer URL.
+  auth:
+    enabled: false
+    issuer: http://ticketscope-stub-issuer.ticketscope.svc
+    audience: 'http://{{ .Values.hostname }}/mcp'
 
 database:
   storage:

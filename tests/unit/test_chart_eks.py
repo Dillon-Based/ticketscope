@@ -44,6 +44,9 @@ RESERVED_ENV_KEYS = {"database.serviceAccount.annotations", "database.instancePl
 TICKETSCOPE_ENV_KEYS = {
     "api.replicas",
     "mcp.replicas",
+    "mcp.auth.enabled",
+    "mcp.auth.issuer",
+    "mcp.auth.audience",
     "database.storage.storageClass",
     "backup.enabled",
     "backup.credentials.inheritFromIAMRole",
@@ -123,7 +126,6 @@ def _overrides(eks: dict[str, Any], defaults: dict[str, Any], allowed: set[str])
         has_default, default = _default(defaults, key)
         if key.startswith(("snapshot.", "embeddings.", "retrieval.")) or (
             has_default
-            and default not in (None, "", [], {})
             and default != value
             and key not in allowed
             and not key.startswith(PLATFORM_ENV_PREFIXES)

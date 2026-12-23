@@ -61,6 +61,17 @@ after = [
 ]
 
 [[epic]]
+id = 10
+slug = "epic-code-search"
+title = "A model finds and reads the right source file over MCP"
+description = "A model connected to epic 4's MCP server asks a plain-words question, gets the best-matching files of one pinned codebase with an excerpt each, and reads the one it needs. A load-code job in epic 1's chart indexes ticketscope's own Python source at a pinned commit, apart from the issue corpus. It is on for kind and off for EKS and eval deploys. A top-10 check in CI measures it, outside epic 2's gate and baseline."
+covers = ["R14"]
+after = [
+  { epic = 1, needs = "the /v1 API, the migrate and load hooks in the chart, pg_textsearch, and the integrated check on kind" },
+  { epic = 4, needs = "the MCP server, apiclient and the mcp-e2e workflow" },
+]
+
+[[epic]]
 id = 7
 slug = "epic-grafana-dashboard"
 title = "One Grafana dashboard shows the service's telemetry"

@@ -71,7 +71,10 @@ def test_kind_jobs_skip_inside_the_reusable_workflow_when_no_kind_path_changed()
     assert "    if: inputs.enabled\n" in KIND_DEPLOY.read_text(encoding="utf-8")
     eval_text = EVAL.read_text(encoding="utf-8")
     assert "needs: changes" in eval_text
-    assert "eval: ${{ steps.kind.outputs.eval }}" in eval_text
+    assert (
+        "eval: ${{ github.event_name != 'pull_request' || steps.kind.outputs.eval == 'true'"
+        " || steps.chart.outputs.chart == 'true' }}"
+    ) in eval_text
     assert "enabled: ${{ needs.changes.outputs.eval == 'true' }}" in eval_text
     for workflow in (EVAL, CI):
         assert "filters: .github/kind-paths.yml" in workflow.read_text(encoding="utf-8")
@@ -93,9 +96,7 @@ def test_eval_runs_on_every_path_that_can_move_a_score() -> None:
         "migrations/**",
         "eval/**",
         "images/**",
-        "deploy/charts/ticketscope/values.yaml",
-        "deploy/charts/ticketscope/templates/jobs.yaml",
-        "scripts/kind-up.sh",
+        "scripts/eval_chart_changed.py",
         "tests/eval/**",
         "uv.lock",
         ".github/workflows/eval.yml",
@@ -103,12 +104,23 @@ def test_eval_runs_on_every_path_that_can_move_a_score() -> None:
         ".github/kind-paths.yml",
     ):
         assert needed in globs, needed
+    assert _filter_list("eval_chart") == ["deploy/charts/ticketscope/**"]
+
+
+def test_eval_also_runs_weekly_on_main_and_a_chart_change_is_compared_first() -> None:
+    text = EVAL.read_text(encoding="utf-8")
+    assert re.search(r"^  schedule:\n    - cron: '\d+ \d+ \* \* \d'", text, re.MULTILINE)
+    step = text.index("scripts/eval_chart_changed.py --base")
+    assert text.index('git fetch --no-tags --depth=1 origin "$BASE_SHA"') < step
+    condition = "steps.kind.outputs.eval == 'false' && steps.kind.outputs.eval_chart == 'true'"
+    assert text.count(f"        if: {condition}\n") == 2  # setup-helm and the comparison
 
 
 def test_eval_skips_paths_that_cannot_move_a_score() -> None:
     globs = _filter_list("eval")
     # The api, the page and epic 4's mcp server never reach the eval Job.
     assert "src/**" not in globs and "deploy/**" not in globs
+    assert "scripts/**" not in globs and "scripts/kind-up.sh" not in globs
     prefixes = [glob.removesuffix("**") for glob in globs if glob.endswith("**")]
     for path in ("src/ticketscope/http/", "src/ticketscope/mcp/", "src/ticketscope/apiclient/"):
         assert not any(path.startswith(prefix) for prefix in prefixes), path
@@ -162,7 +174,7 @@ def test_ci_chart_render_job_runs_the_eval_chart_tests() -> None:
 
 def test_base_commit_is_fetched_and_the_gate_runs_after_the_eval_check() -> None:
     eval_text = EVAL.read_text(encoding="utf-8")
-    assert "base_sha: ${{ github.event.pull_request.base.sha }}" in eval_text
+    assert "base_sha: ${{ github.event.pull_request.base.sha || github.sha }}" in eval_text
     pytest_at = eval_text.index("uv run pytest -m kind tests/eval")
     gate_at = eval_text.index("python -m ticketscope.jobs.eval.gate")
     assert pytest_at < gate_at

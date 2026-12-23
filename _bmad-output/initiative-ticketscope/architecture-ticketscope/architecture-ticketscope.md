@@ -4,7 +4,7 @@ type: architecture-spine
 purpose: build-substrate
 altitude: initiative
 paradigm: ports and adapters (hexagonal) around a pure retrieval core, with batch jobs as driving adapters
-scope: the whole ticketscope initiative — epics 1–8 (search-baseline, eval-gate, hybrid-retrieval, mcp-server, eks-environment, mcp-oauth, grafana-dashboard, reviewer-package); code search, first slice (provisionally epic 10), is proposed in AD-27 to AD-30
+scope: the whole ticketscope initiative — epics 1–8 (search-baseline, eval-gate, hybrid-retrieval, mcp-server, eks-environment, mcp-oauth, grafana-dashboard, reviewer-package); code search, first slice (provisionally epic 10), is in AD-27 to AD-30
 status: final
 created: '2026-11-05'
 updated: '2026-12-23'
@@ -24,7 +24,7 @@ sources:
 **Ports and adapters.**
 
 - A pure `core` holds the retrieval modes, rank fusion, the result model and the derived-field functions.
-- `core` reaches the outside only through its ports: `CorpusStore` and `Embedder`, and `CodeStore` for code search (proposed 2026-12-23, AD-27).
+- `core` reaches the outside only through its ports: `CorpusStore` and `Embedder`, and `CodeStore` for code search (added 2026-12-23, AD-27).
 - The adapters (Postgres, embedding model, HTTP API and page, MCP) and the batch jobs (ingest, load, migrate, eval) are thin drivers around `core`.
 - Each process has exactly one composition root, which wires the adapters into `core`.
 
@@ -32,10 +32,10 @@ sources:
 | --- | --- | --- |
 | Wire contract | `ticketscope.contract` | pydantic only |
 | Core (domain + ports) | `ticketscope.core` | stdlib, pydantic |
-| Driven adapters | `ticketscope.adapters.postgres`, `ticketscope.adapters.embedder`; `ticketscope.adapters.code_postgres` (proposed, AD-27) | core |
+| Driven adapters | `ticketscope.adapters.postgres`, `ticketscope.adapters.embedder`; `ticketscope.adapters.code_postgres` (AD-27) | core |
 | Driving adapters | `ticketscope.http` (FastAPI + page) | core, contract |
 | | `ticketscope.mcp`, `ticketscope.apiclient` | contract, apiclient (never core or adapters) |
-| Jobs | `ticketscope.jobs.{ingest,load,migrate,eval}`; `ticketscope.jobs.load_code` (proposed, AD-28) | core, contract, driven adapters |
+| Jobs | `ticketscope.jobs.{ingest,load,migrate,eval}`; `ticketscope.jobs.load_code` (AD-28) | core, contract, driven adapters |
 | Cross-cutting | `ticketscope.settings`, `ticketscope.telemetry` | stdlib, OTel, pydantic-settings |
 
 ```mermaid
@@ -109,7 +109,7 @@ POST /v1/search   { query: str, mode?: "keyword"|"dense"|"hybrid", k?: int = 10 
 GET  /v1/issues/{number}  → { issue (+ body), outcome }
 ```
 
-  - **Code endpoints** (proposed 2026-12-23, AD-27). `POST /v1/code/search` and `GET /v1/code/file` are additive. Their shapes are in AD-29. They report `code_version`, never `corpus_version`.
+  - **Code endpoints** (added 2026-12-23, AD-27). `POST /v1/code/search` and `GET /v1/code/file` are additive. Their shapes are in AD-29. They report `code_version`, never `corpus_version`.
 
 ### AD-5 — MCP mirrors the API; `mcp` is a resource server only [ADOPTED]
 
@@ -121,7 +121,7 @@ GET  /v1/issues/{number}  → { issue (+ body), outcome }
   - **Tools.**
     - `search_similar_issues(query, mode?, k?)`: structured output is the `/v1/search` body.
     - `get_issue(number)`: structured output is the `GET /v1/issues/{number}` body.
-    - `search_code(query, k?)` and `get_code(path, start_line?, end_line?)` (proposed 2026-12-23, AD-27): structured output is the `/v1/code/search` and `/v1/code/file` body. They are listed only when `code.enabled` is on.
+    - `search_code(query, k?)` and `get_code(path, start_line?, end_line?)` (added 2026-12-23, AD-27): structured output is the `/v1/code/search` and `/v1/code/file` body. They are listed only when `code.enabled` is on.
 
     All output schemas are generated from `ticketscope.contract` (AD-20).
   - **Auth.** `mcp` is an OAuth 2.1 **resource server only**. It validates tokens and serves `/.well-known/oauth-protected-resource`.
@@ -153,7 +153,7 @@ GET  /v1/issues/{number}  → { issue (+ body), outcome }
     It carries no reporter, assignee or author id, masked UUIDs included. Text is masked per the Provenance convention before publishing.
   - **Selection.** Ingest selects the corpus scope with `core`'s duplicate rule (AD-26) and dedupes repeated keys deterministically, so a re-run selects byte-identical issues.
   - **Loading.** Every environment gets its data only from `load` reading the snapshot version pinned in values.
-  - **Scope** (proposed 2026-12-23, AD-27). This decision covers issues. Code has its own pinned source (AD-28).
+  - **Scope** (added 2026-12-23, AD-27). This decision covers issues. Code has its own pinned source (AD-28).
   - **Restore drill.** The CNPG restore drill (AD-18) is separate from this spin-up path.
 
 ### AD-7 — Database write ownership, schema and roles [ADOPTED]
@@ -163,7 +163,7 @@ GET  /v1/issues/{number}  → { issue (+ body), outcome }
 - **Rule:**
   - **Schema.** The schema evolves through one ordered track of plain SQL migrations in `migrations/`, applied only by the `migrate` Job (AD-22).
   - **Writer.** `load` is the **only writer** of corpus tables, embeddings included. `load` and `migrate` connect as the app owner role.
-  - **Code tables** (proposed 2026-12-23, AD-27). `load-code` is the only writer of the code tables, as the app owner role (AD-28). They use the same migration track, and `api` reads them as `ticketscope_ro` through the default grants.
+  - **Code tables** (added 2026-12-23, AD-27). `load-code` is the only writer of the code tables, as the app owner role (AD-28). They use the same migration track, and `api` reads them as `ticketscope_ro` through the default grants.
   - **Read-only role.** `api` and `eval` connect as `ticketscope_ro`, a CNPG `managed.roles` entry. Its Secret, `ticketscope-db-ro`, is generated once by the chart.
   - **Grants.** Migration `0001` sets `ALTER DEFAULT PRIVILEGES … GRANT SELECT ON TABLES TO ticketscope_ro`, so every later table is readable without a per-table grant.
 
@@ -202,7 +202,7 @@ GET  /v1/issues/{number}  → { issue (+ body), outcome }
     - `mcp` continues the caller's trace context from the MCP request `_meta` when it is present.
   - **Attributes.** Custom attributes live only under `ticketscope.*`. Query text is recorded only when a value opts in.
   - **Data source.** `gen_ai.data_source.id` is `ticketscope-mojang-jira`. A change of corpus source renames it in the same PR.
-  - **Code search** (proposed 2026-12-23, AD-27). The INTERNAL span is `retrieval code`, with `gen_ai.operation.name=retrieval`, `gen_ai.data_source.id=ticketscope-code`, `ticketscope.retrieval.k`, `ticketscope.code.version` (the commit) and `ticketscope.result.count`. It sets no `ticketscope.retrieval.mode`, so per-mode panels stay about issues. A file read has no retrieval span. Query text follows the same opt-in; source text is never recorded.
+  - **Code search** (added 2026-12-23, AD-27). The INTERNAL span is `retrieval code`, with `gen_ai.operation.name=retrieval`, `gen_ai.data_source.id=ticketscope-code`, `ticketscope.retrieval.k`, `ticketscope.code.version` (the commit) and `ticketscope.result.count`. It sets no `ticketscope.retrieval.mode`, so per-mode panels stay about issues. A file read has no retrieval span. Query text follows the same opt-in; source text is never recorded.
   - **Errors.** Errors set span status `ERROR`.
   - **Export.** Export is OTLP to the in-cluster collector, and nowhere else.
 
@@ -234,7 +234,7 @@ flowchart TD
   - **Kind floor.** A change to the kind threshold reports the in-snapshot pairs by kind. If log-heavy pairs fall below about 200, the floor in epic 2, the change needs the author's decision before it merges.
   - **Gate.** `eval.yml` is a required PR check. It gates Recall@k and MRR for each mode and ticket kind against the committed `eval/baseline.json`, within a small epsilon. Latency p95 is reported and never gated.
   - **Baseline lineage.** `baseline.json` records the snapshot version, the embedding model id and the preprocessing version. A PR that changes any of them, or that intentionally moves scores, updates `baseline.json` in the same diff.
-  - **Code search** (proposed 2026-12-23, AD-27). It is outside this gate and has its own check (AD-30).
+  - **Code search** (added 2026-12-23, AD-27). It is outside this gate and has its own check (AD-30).
   - **README table.** It is generated from the CI results artifact and never edited by hand.
 
 ### AD-13 — Two Helm releases, identical on kind and EKS [ADOPTED]
@@ -326,7 +326,7 @@ flowchart TD
 - **Prevents:** eval hard-coding modes, mismatched mode signatures, and the query issue scoring itself as a hit.
 - **Rule:**
   - **Interface.** Every mode implements `Retriever.search(query: str, k: int, exclude: frozenset[int] = frozenset()) -> list[Scored]` and registers itself in `core.modes.REGISTRY`.
-  - **Issues only** (proposed 2026-12-23, AD-27). The registry holds ways to rank issues. Code search is not a mode (AD-27).
+  - **Issues only** (added 2026-12-23, AD-27). The registry holds ways to rank issues. Code search is not a mode (AD-27).
   - **Consumers.** `/v1` validates `mode` against the registry. Eval iterates the registry, skips any mode whose `available(store)` is false, and passes the query issue in `exclude`.
   - **Hybrid.** Hybrid fetches at least `k + |exclude|` candidates from each side.
 
@@ -334,7 +334,7 @@ flowchart TD
 
 - **Binds:** epics 1, 3, 4 (R2, R4)
 - **Prevents:** duplicated response models in `apiclient` that reject or drop fields added within `/v1`.
-- **Rule:** The `/v1` request and response models are defined once, in `ticketscope.contract` (code search in its own module, `contract.code`; proposed, AD-27). `http`, `apiclient` and `eval` import them, and the MCP output schemas are generated from them. The models allow unknown fields and pass them through.
+- **Rule:** The `/v1` request and response models are defined once, in `ticketscope.contract` (code search in its own module, `contract.code`; AD-27). `http`, `apiclient` and `eval` import them, and the MCP output schemas are generated from them. The models allow unknown fields and pass them through.
 
 ### AD-21 — `corpus_meta` and embedding storage [ADOPTED]
 
@@ -357,7 +357,7 @@ flowchart TD
   4. `load` runs as a post-install/post-upgrade hook. It is idempotent against `corpus_meta`: if the snapshot, model and preprocessing are unchanged, it does nothing.
   5. `api` and `mcp` become Ready.
 
-  `load-code` (proposed 2026-12-23, AD-27) is a post-install/post-upgrade hook weighted after `load`, rendered only when `code.enabled` is set. It is idempotent against `code_meta`. A failed `load-code` fails the install, as a failed `load` does.
+  `load-code` (added 2026-12-23, AD-27) is a post-install/post-upgrade hook weighted after `load`, rendered only when `code.enabled` is set. It is idempotent against `code_meta`. A failed `load-code` fails the install, as a failed `load` does.
 
   The `eval` Job is rendered only when `eval.enabled` is set, which is in CI.
 
@@ -397,7 +397,7 @@ flowchart TD
 - **Rule:**
   - **`values.yaml`.** It holds every default, including the retrieval default mode and the `api` resources (epic 3 owns those keys), and the snapshot version pin with its checksum. No environment file overrides the pin.
   - **Environment files.** `values-kind.yaml` and `values-eks.yaml` hold only environment facts: hostname, gateway class, storage class, backup endpoint, auth on/off and issuer, replica counts, the IRSA role annotation and the instance placement rule (the last two added 2026-11-12, epic 5 test design C-4).
-  - **Code search** (proposed 2026-12-23, AD-27). `values.yaml` holds the codebase pin and `code.enabled: false`; `values-kind.yaml` turns it on. No environment file overrides the pin.
+  - **Code search** (added 2026-12-23, AD-27). `values.yaml` holds the codebase pin and `code.enabled: false`; `values-kind.yaml` turns it on. No environment file overrides the pin.
   - **`mcp`.** It has no mode default of its own.
 
 ### AD-26 — One duplicate rule, in `core`
@@ -409,18 +409,20 @@ flowchart TD
   - **Pairs.** There is one pair per duplicate issue, and only when its target is in the snapshot. Each pair is counted under the duplicate issue's kind.
   - **Changes.** Changing the rule bumps the derivation version (AD-8) and updates the pairs file and `baseline.json` in the same PR (AD-12).
 
-### AD-27 — Code is its own context, in `core/code` [PROPOSED]
+### AD-27 — Code is its own context, in `core/code` [ADOPTED]
 
 - **Binds:** code search, first slice (provisionally story 10.1)
 - **Prevents:** a hit that is "an issue or a file", eval scoring code search against duplicate issues, and a missing code index taking ticket search down.
 - **Rule:**
   - **The context.** Code answers "which files of this codebase is this text about, and what do they say?" (`docs/decisions/adr-context-map.md`). Its model is in `ticketscope.core.code`: the source file, excerpt, code hit and code version, the term splitter, the excerpt rule, and the port `CodeStore`. That package imports nothing from the rest of `core`, and nothing else in `core` imports it.
   - **Not a mode.** Code search is not in `core.modes.REGISTRY` and does not implement `Retriever`, whose hits and `exclude` are issues (AD-19). Eval never sees it.
-  - **Port.** `CodeStore` offers keyword search over files, reading one file by path, and the loaded code version. It has an in-memory fake, as AD-1 requires of every port. The Postgres adapter is a new module, `adapters.code_postgres`, wired only in `http.app` and `jobs.load_code.main`.
+  - **Port.** `CodeStore` offers keyword search over files, reading one file by path, and the loaded code version. Its in-memory fake lives in `core.code` too, not in `core.fakes`, which imports the issue model. The Postgres adapter is a new module, `adapters.code_postgres`, wired only in `http.app` and `jobs.load_code.main`.
+  - **Linter.** `.importlinter` lets `http.app` import `adapters.code_postgres`, and gains two contracts: `core.code` imports no other `core` module, and no other `core` module imports `core.code`.
   - **Independence.** `/readyz` ignores the code index. With no index loaded, only the code endpoints fail, with 503.
-  - **On or off.** `code.enabled` turns the feature on (AD-25): on for kind, off for EKS. Off means no `load-code` Job, and `mcp` does not list the code tools. The migration and the endpoints are always there.
+  - **On or off.** `code.enabled` turns the feature on (AD-25): on for kind, off for EKS. Off means no `load-code` Job, and `mcp` does not list the code tools; the chart passes the switch to `mcp` as `TICKETSCOPE_CODE_ENABLED`, default false. The migration and the endpoints are always there, and `api` does not read the switch.
+  - **Eval deploys.** `kind-up.sh` sets `code.enabled=false` when `EVAL_ENABLED=1`, so a failed code download cannot fail the eval gate.
 
-### AD-28 — A codebase is pinned to a commit and loaded by `load-code` [PROPOSED]
+### AD-28 — A codebase is pinned to a commit and loaded by `load-code` [ADOPTED]
 
 - **Binds:** code search, first slice
 - **Prevents:** search results that drift with every push, line numbers that match no known version, code re-indexing tied to the frozen issue snapshot, and code the project may not distribute reaching an image or CI.
@@ -437,16 +439,17 @@ code_file     path (primary key), text, line_count, search_terms   ← BM25 inde
 code_excerpt  (path, ordinal) (primary key), start_line, end_line, symbol, search_terms
 ```
 
-### AD-29 — Code search ranks files and returns an excerpt [PROPOSED]
+### AD-29 — Code search ranks files and returns an excerpt [ADOPTED]
 
 - **Binds:** code search, first slice
 - **Prevents:** the query and the index splitting words differently, wrong line ranges, and tickets' own vocabulary being dropped as noise.
 - **Rule:**
-  - **Ranking.** Whole files are ranked with pg_textsearch BM25 over `code_file.search_terms` (AD-9). The spike found whole files rank slightly better than methods (0.53 against 0.49 in the top 10).
-  - **Terms.** One `core.code` function turns text into terms, for files at load and for the query at search. It splits camelCase and snake_case. It has no hand-written noise list: the spike's drops "issue" and "result", which are domain words here. Stemming and stop words are left to the index's `english` configuration. Path terms are part of `search_terms`.
+  - **Ranking.** Whole files are ranked with pg_textsearch BM25 over `code_file.search_terms` (AD-9). The spike (PR #69) found whole files rank slightly better than methods (0.53 against 0.49 in the top 10).
+  - **Terms.** One `core.code` function turns text into terms, for files at load and for the query at search. It splits camelCase and snake_case. It has no hand-written noise list: the spike's drops "issue" and "result", which are domain words here. Stemming and stop words are left to the index's `english` configuration. Path terms are part of `search_terms`, once and unweighted: the spike's file-name weight changed no top-10 count in the trial below.
   - **Excerpts.** At load, Python's `ast` gives one excerpt per function, method and class. Every file also has one for the whole file, with no symbol, used only when no other excerpt holds a query term or the file does not parse. The spike's brace counting is not reused: on Python it made most files a single chunk labelled line 1.
-  - **Which excerpt.** A hit carries the excerpt that covers the most distinct query terms; ties go to the lowest start line. Line numbers are 1-based and inclusive, and always match the file at `commit_sha`.
+  - **Which excerpt.** Among a file's excerpts that hold a query term, those of 60 lines or fewer come first, then the one covering the most distinct query terms, then the shortest, then the lowest start line. Ties must not go to the lowest start line first: that picks the enclosing class or function, and the 60-line cut then hides the match. The adapter counts the covered terms in Postgres, under the same `english` configuration as the ranking, so stop words never count; `core.code` applies the order above. Line numbers are 1-based and inclusive, and always match the file at `commit_sha`.
   - **Limits.** An excerpt returns at most 60 lines and a file read at most 400. A cut result says so.
+  - **Tool descriptions.** `search_code` tells the model that the right file is often in the top 10 but not always first, and to read several results and search again in other words. The spike's live model worked with that text: its first pick was right for 57% of 37 tickets, against 27% for the top search result.
 
 ```text
 POST /v1/code/search  { query: str, k?: int = 10 (1..50) }
@@ -458,19 +461,20 @@ GET  /v1/code/file?path=&start_line=&end_line=
   404 unknown path · 422 bad range or k · 503 no code index loaded
 ```
 
-### AD-30 — The code top-10 check runs in the kind integrated check [PROPOSED]
+### AD-30 — The code top-10 check runs in the kind integrated check [ADOPTED]
 
 - **Binds:** code search, first slice
 - **Prevents:** a code score entering `eval/baseline.json`, and a check that passes by luck or finds its own questions.
 - **Rule:**
   - **Where.** A `-m kind` test in `tests/integrated`, in the existing `integrated-check` job, asks through `/v1/code/search`. `mcp-e2e.yml` checks the two tools. No new workflow, and nothing under `eval/` changes.
-  - **Queries.** A committed file pairs a plain-words question with the path that answers it. Questions are written before their ranks are looked at.
+  - **Queries.** A committed file of at least 20 queries pairs a plain-words question with the path that answers it. Questions are written before their ranks are looked at.
   - **No leak.** The pinned commit is older than the query file, so the search cannot find the questions.
-  - **Pass rule.** The number of queries whose file is in the top 10 is at or above a committed floor, with its reason beside it.
+  - **Pass rule.** The number of queries whose file is in the top 10 is at least 80% of them. The pin makes the count repeatable, so it moves only when the pin, the queries or the ranking rules change.
   - **Control.** The report shows the same count with each query scored against another query's file. The real count is always read beside it. It is reported, not gated.
+  - **Tool lists.** Three tests assert exactly two tools: `tests/mcp/test_search_tool.py`, `tests/mcp/test_claude_desktop_replay.py` and `tests/unit/test_mcp_server.py`. The first two run on kind and expect four; the unit test covers the switch on and off.
   - **Eval still runs.** The slice changes `core`, `adapters` and `migrations`, so its PR triggers the full eval. `eval/baseline.json` must not change.
 
-### Code search: what is decided and what is assumed
+### Code search: what was decided, and by whom
 
 | Choice | Status |
 | --- | --- |
@@ -481,16 +485,39 @@ GET  /v1/code/file?path=&start_line=&end_line=
 | Code search is its own bounded context, the fifth, named Code | Decided by the author, 2026-12-23 |
 | Code is part of the Core Domain, beside finding duplicates | Decided by the author, 2026-12-23 |
 | `load-code` is a second writer job, not part of `load` | Decided by the author, 2026-12-23 |
-| Off on EKS | Assumed |
-| The slice lands before the epic 9 refactor (PR #111) | Assumed |
-| Table, endpoint, tool and span names, and the limits | Assumed; the builder may adjust them within these rules |
+| Off on EKS | Settled in review, 2026-12-23: the live run should not wait on it. Turning it on later is one value |
+| The slice lands before the epic 9 refactor | Settled in review, 2026-12-23: PR #111 holds tickets only, and the slice adds modules that epic does not rename |
+| Off in eval deploys; 80% floor; shortest-excerpt rule | Settled in review, 2026-12-23 |
+| Table, endpoint, tool and span names, and the limits | Settled in review, 2026-12-23; tool names and limits are the spike's |
+
+### Code search: what the spike's prototype gives the slice
+
+The prototype is `scripts/code_corpus_spike/` in PR #69: SQLite and stdio, not product code. The slice reuses its design, and does not import it or depend on that PR merging.
+
+| Prototype part | In the slice |
+| --- | --- |
+| `search_code` and `get_code`: names, descriptions, 60 and 400 line limits | Kept |
+| Rank whole files, show the best method; cover the most query terms | Kept |
+| SQLite index, noise list, file-name weight, brace-counted chunks | Replaced (AD-29) |
+| `find_text`: exact text to file and line | Deferred; the first piece of log queries |
+| `code_from_log` and the `investigate_ticket` prompt | Deferred to log queries |
+| `llm_agent_check.py`: a live model with only the two tools | Not in CI; a pattern for a later hand-run check |
+
+**Ranking trial, 2026-12-23.** Throwaway, on pg_textsearch 1.5.1, over the 209 non-empty Python files of `src`, `tests`, `scripts` and `images` at `a359f09`. 27 plain-words queries, each with one right file.
+
+| Ranker | First | Top 5 | Top 10 |
+| --- | ---: | ---: | ---: |
+| Postgres, as in AD-29 | 8 | 22 | 25 |
+| The prototype's SQLite ranker | 13 | 21 | 24 |
+
+Scored against another query's file, Postgres had 1 of 27 in the top 10. The prototype puts the right file first more often, which matters less to a model that reads ten results. Adding PR #69's own scripts to the codebase changed neither top-10 count. The queries were written by sessions that knew the code, so expect less from a stranger's; the 80% floor leaves room for that.
 
 ## Consistency Conventions
 
 | Concern | Convention |
 | --- | --- |
 | Naming | Python packages `ticketscope.*`; K8s resources `ticketscope-<component>`; custom span attributes `ticketscope.*`; MCP tools `snake_case` verbs |
-| Identifiers | An issue is keyed by `number`, its integer Jira issue id, unique within the one Mojang instance the corpus is drawn from. Every machine join uses `number`: the DB key, `/v1`, eval pairs and the kinds sidecar. The id is the one recorded in the 2022 dataset, not the id on today's Jira Cloud tracker; only the key carried over. The readable `key` (`MCL-123`) is for display and attribution only; it lives in the snapshot and in `url` (`https://bugs.mojang.com/browse/<key>`), and joins `/v1` only additively. The corpus is identified by snapshot version `YYYY.MM.N`. A source file is identified by its repository-relative path within one code version, and a code version by its full commit SHA (proposed, AD-28) |
+| Identifiers | An issue is keyed by `number`, its integer Jira issue id, unique within the one Mojang instance the corpus is drawn from. Every machine join uses `number`: the DB key, `/v1`, eval pairs and the kinds sidecar. The id is the one recorded in the 2022 dataset, not the id on today's Jira Cloud tracker; only the key carried over. The readable `key` (`MCL-123`) is for display and attribution only; it lives in the snapshot and in `url` (`https://bugs.mojang.com/browse/<key>`), and joins `/v1` only additively. The corpus is identified by snapshot version `YYYY.MM.N`. A source file is identified by its repository-relative path within one code version, and a code version by its full commit SHA (AD-28) |
 | Dates & formats | RFC 3339 UTC; JSON field names `snake_case` |
 | Errors | RFC 9457 problem+json from `api`; MCP tool errors set `is_error` with the problem `detail`; spans set status `ERROR` |
 | Config | Only `TICKETSCOPE_*` env vars, read by one pydantic-settings module per process; chart values map to env vars; no config files in images |
@@ -575,7 +602,7 @@ erDiagram
   ISSUE }o--o| ISSUE : "duplicate of (snapshot only, AD-26)"
   ISSUE ||--|| OUTCOME : "ended as"
   ISSUE ||--o{ ISSUE_EMBEDDING : "per model (epic 3)"
-  CODE_META ||--o{ CODE_FILE : "proposed, AD-28"
+  CODE_META ||--o{ CODE_FILE : "AD-28"
   CODE_FILE ||--o{ CODE_EXCERPT : has
 ```
 
@@ -617,7 +644,7 @@ ticketscope/
 | R11 Helm, OIDC deploys, same chart on kind | `deploy/charts`, workflows | AD-13, AD-16, AD-17, AD-25 |
 | R12 README package | `docs/`, README, CI artifact | AD-11, AD-12 |
 | R13 claims ledger | outside repo | Wording convention |
-| Code search, first slice (proposed; no requirement yet) | `core.code`, `adapters.code_postgres`, `jobs.load_code`, `/v1/code/*`, two MCP tools | AD-27, AD-28, AD-29, AD-30 |
+| Code search, first slice (no requirement yet) | `core.code`, `adapters.code_postgres`, `jobs.load_code`, `/v1/code/*`, two MCP tools | AD-27, AD-28, AD-29, AD-30 |
 
 ## Deferred
 
@@ -637,7 +664,7 @@ ticketscope/
 - **Out of scope**: a youscope-style non-ML recommender (keyword BM25 is the baseline), an eval of tool-call behaviour, a second vector store, and server-side LLM generation.
 
 - **Code search beyond the first slice**: linking tickets to their fixes, re-indexing on change, dense search over code, large or multiple codebases, and languages other than Python. One codebase per database is the slice's limit; the code tables hold only derived data, so a later migration can add a codebase column and reload.
-- **Log queries**: a separate feature after code search. The slice leaves room for it and designs none of it: `code_file.text` keeps the original text for exact lookup, and `code_version` is a commit that a log line's deployed version can be matched to.
+- **Log queries**: a separate feature after code search. The slice leaves room for it and designs none of it: `code_file.text` keeps the original text for exact lookup, and `code_version` is a commit that a log line's deployed version can be matched to. The prototype's `find_text`, `code_from_log` and prompt are the starting point.
 
 ### Open questions
 

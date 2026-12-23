@@ -44,7 +44,7 @@ Retrieval sounds general, but its model is about issues: a hit holds an `IssueRe
 - **Rejected: two contexts, as Corpus and Retrieval are two.** Code has five concepts and one way to rank. Reconsider with dense search or several codebases.
 - **Not decided: log queries.** Mapping a pasted log to files and lines depends on Code but may need its own vocabulary.
 
-It is a model boundary, not a service: it runs in the existing `api` and `mcp` processes, plus one job. The design is in the architecture spine, AD-27 to AD-30; its details are still proposed.
+It is a model boundary, not a service: it runs in the existing `api` and `mcp` processes, plus one job. The design is in the architecture spine, AD-27 to AD-30.
 
 ## Where the map and the code disagree
 

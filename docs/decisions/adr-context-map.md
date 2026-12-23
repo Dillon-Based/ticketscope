@@ -26,9 +26,9 @@ The layers in AD-1 (`core`, `contract`, `adapters`, `http`, `jobs`) are technica
 
 ## Core Domain
 
-Retrieval quality for finding a duplicate is the Core Domain, with Corpus derivation (`kind`, `outcome`, the duplicate cluster) as its input and Evaluation as how we know. Access, deployment and telemetry are Supporting or Generic.
+The Core Domain has two parts: finding the issues a problem duplicates, and finding the code it is about. For issues, that is Retrieval quality, with Corpus derivation (`kind`, `outcome`, the duplicate cluster) as its input and Evaluation as how we know. For code, it is the Code context's ranking, terms and excerpts, with the top-10 check as how we know. Access, deployment and telemetry are Supporting or Generic.
 
-Code is Supporting for now: the first slice finds files from text and says nothing about duplicates. Linking a ticket to the code that fixed it would change what ticketscope is for, so revisit this section when that is designed.
+Code is Core by the author's decision (2026-12-23), not because the first slice is already strong: it is keyword search over one small codebase. Being Core means its rules live in `core/code` and get the same care as Retrieval's, and that its measure should grow past a top-10 check. Fetching the pinned commit and storing the files stay Supporting. The two parts stay separate contexts; linking a ticket to the code that fixed it is what would join them.
 
 ## Why Code is a fifth context (decided 2026-12-23)
 

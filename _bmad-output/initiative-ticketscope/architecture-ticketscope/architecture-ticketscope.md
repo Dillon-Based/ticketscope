@@ -477,10 +477,10 @@ GET  /v1/code/file?path=&start_line=&end_line=
 | Code search is a first-class feature, through the API, MCP and CI | Decided by the author |
 | First slice: keyword only, one small codebase, on kind, top-10 check in CI, target 2026-12-31 | Decided by the author |
 | No server-side LLM, and no connection to a log store | Decided by the author |
-| The demo codebase is ticketscope's own source, with tests and scripts | Assumed; the author to confirm |
+| The demo codebase is ticketscope's own source, with tests and scripts | Decided by the author, 2026-12-23 |
 | Code search is its own bounded context, the fifth, named Code | Decided by the author, 2026-12-23 |
-| Code is a Supporting subdomain for now | Assumed; the author to confirm |
-| `load-code` is a second writer job, not part of `load` | Assumed; the author to confirm |
+| Code is part of the Core Domain, beside finding duplicates | Decided by the author, 2026-12-23 |
+| `load-code` is a second writer job, not part of `load` | Decided by the author, 2026-12-23 |
 | Off on EKS | Assumed |
 | The slice lands before the epic 9 refactor (PR #111) | Assumed |
 | Table, endpoint, tool and span names, and the limits | Assumed; the builder may adjust them within these rules |

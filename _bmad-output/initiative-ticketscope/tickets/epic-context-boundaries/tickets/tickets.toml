@@ -1,0 +1,64 @@
+# epic-context-boundaries stories, in build order. `id` is permanent, never reused.
+# Lane: 1 → 2 → 3 → 4 is one lane, because 1 renames across the tree, 2 and 3 both edit core/pairs.py and core/derive.py, and 4 locks the result in.
+# 3 is the risky one: a slip in the Jira resolution table changes `outcome` and forces a reload and a new baseline. It carries a plan checkpoint.
+# 4 is the refactor sweep and the closing integrated check on kind, as in the earlier epics.
+# Tests: no new behaviour, so each story pins the old behaviour first (characterisation tests, byte-identical files) and then moves the code.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The code uses the glossary's words"
+description = "The Python type Kind becomes BodyShape, Scored becomes Hit, and Pair.query becomes Pair.query_issue, at every call site. Wire values, baseline keys, the pairs file's keys and the README columns keep their names."
+verify = "scripts/check.sh passes, scripts/derive_pairs.py --check exits 0, and eval/baseline.json and eval/pairs are byte-identical to the PR base."
+covers = ["E09-REQ-01"]
+invariants = ["INV-1", "INV-2", "INV-3"]
+context = ["docs/glossary.md", "docs/decisions/adr-context-map.md"]
+after = []
+hitl = false
+risk = "low"
+refine = true
+notes = ["BodyShape and query_issue are assumed names; the user confirms them before the build."]
+
+[[entry]]
+id = 2
+type = "story"
+title = "Evaluation owns its pairs"
+description = "core/pairs.py is split: duplicate_clusters moves to a Corpus module and Pair, derive_pairs and the pairs file's readers and writers move to an Evaluation module. The cluster rule and the pairs-file bytes do not change."
+verify = "scripts/derive_pairs.py --check exits 0, no core/pairs.py remains, and lint-imports and scripts/check.sh pass."
+covers = ["E09-REQ-02"]
+invariants = ["INV-1", "INV-2"]
+context = ["docs/decisions/adr-context-map.md", "docs/decisions/adr-hit-is-the-whole-duplicate-cluster.md"]
+after = [1]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Jira vocabulary lives behind one translation module"
+description = "The Jira resolution table, browse URL, issue-key pattern and SnapshotIssueV2 move into one module, and every other caller reaches them through it. Loaded outcomes, the generated schema and the derivation versions stay the same."
+verify = "A dump of the loaded issue table from snapshot 2026.11.1 is identical before and after, snapshot/schema-v2.json regenerates byte-identical, and the key-oracle tests and scripts/check.sh pass."
+covers = ["E09-REQ-03"]
+invariants = ["INV-1", "INV-2", "INV-3"]
+context = ["docs/decisions/adr-context-map.md", "snapshot/schema-v2.json"]
+after = [2]
+hitl = false
+risk = "high"
+plan_checkpoint = true
+refine = true
+notes = ["Check beyond the criteria: the row-for-row table dump diff, run on the real snapshot.", "If the change would pass about 800 lines, flag it for the independent review."]
+
+[[entry]]
+id = 4
+type = "story"
+title = "Context boundaries are enforced and the epic closes"
+description = "Import-linter contracts forbid a context importing a context that sits above it, and the epic closes with a refactor sweep and an integrated check on kind. The AD-1 contracts keep passing and eval/baseline.json stays byte-identical."
+verify = "uv run lint-imports passes and fails on a deliberate cross-context import, scripts/check.sh passes, the kind integrated check passes, and eval/baseline.json is byte-identical to the epic's base."
+covers = ["E09-REQ-04", "E09-REQ-05"]
+invariants = ["INV-1", "INV-2", "INV-3"]
+context = [".importlinter", "docs/decisions/adr-context-map.md"]
+after = [1, 2, 3]
+hitl = false
+risk = "medium"
+refine = true

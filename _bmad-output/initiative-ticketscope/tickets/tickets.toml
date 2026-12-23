@@ -61,6 +61,14 @@ after = [
 ]
 
 [[epic]]
+id = 9
+slug = "epic-context-boundaries"
+title = "The code's module boundaries match the context map, and the linter enforces them"
+description = "The names, modules and Jira vocabulary of docs/decisions/adr-context-map.md and docs/glossary.md are in the code: Kind, Scored and Pair.query are renamed, core/pairs.py is split between Corpus and Evaluation, and the Jira vocabulary sits in one module. Import-linter contracts enforce the four contexts. No score, loaded row, snapshot byte or wire name changes."
+covers = []
+after = []
+
+[[epic]]
 id = 7
 slug = "epic-grafana-dashboard"
 title = "One Grafana dashboard shows the service's telemetry"

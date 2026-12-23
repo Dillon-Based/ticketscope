@@ -478,7 +478,8 @@ GET  /v1/code/file?path=&start_line=&end_line=
 | First slice: keyword only, one small codebase, on kind, top-10 check in CI, target 2026-12-31 | Decided by the author |
 | No server-side LLM, and no connection to a log store | Decided by the author |
 | The demo codebase is ticketscope's own source, with tests and scripts | Assumed; the author to confirm |
-| Code is a fifth context, and a Supporting one | Assumed; the author to confirm |
+| Code search is its own bounded context, the fifth, named Code | Decided by the author, 2026-12-23 |
+| Code is a Supporting subdomain for now | Assumed; the author to confirm |
 | `load-code` is a second writer job, not part of `load` | Assumed; the author to confirm |
 | Off on EKS | Assumed |
 | The slice lands before the epic 9 refactor (PR #111) | Assumed |

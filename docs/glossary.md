@@ -38,9 +38,9 @@ The words ticketscope uses, one meaning each, grouped by the context that owns t
 | **Hybrid** | Keyword and dense fused by reciprocal rank fusion, equal weights. | `HybridRetriever`, `RRF_K` | |
 | **Embedding model** | The model that turns text into vectors. Stays behind a port. | `Embedder`, `embedding_model_id` | A different model is a different corpus load. |
 
-## Code (proposed)
+## Code
 
-Not built yet; these are the names to build with (spine AD-27 to AD-30).
+The context that holds code search. Not built yet; these are the names to build with (spine AD-27 to AD-30).
 
 | Term | Means | Code | Watch for |
 |---|---|---|---|

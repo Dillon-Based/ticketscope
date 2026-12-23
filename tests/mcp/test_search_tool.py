@@ -19,7 +19,7 @@ import pytest
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
-from tests.kind import gateway
+from tests.kind import gateway, mcp_auth_headers
 from tests.target import CHART_VALUES
 from tests.waiting import eventually
 from ticketscope.contract.search import IssueResponse, SearchResponse
@@ -43,7 +43,7 @@ def _default_mode() -> str:
 async def _client() -> AsyncIterator[Client]:
     url, host = gateway()
     async with (
-        httpx2.AsyncClient(headers={"Host": host}, timeout=30) as http,
+        httpx2.AsyncClient(headers={"Host": host, **mcp_auth_headers()}, timeout=30) as http,
         Client(streamable_http_client(f"{url}/mcp", http_client=http)) as client,
     ):
         yield client
@@ -124,6 +124,7 @@ def test_tools_call_works_without_initialize() -> None:
             "Host": host,
             "content-type": "application/json",
             "accept": "application/json, text/event-stream",
+            **mcp_auth_headers(),
         },
         json={
             "jsonrpc": "2.0",
@@ -194,13 +195,17 @@ STAND_IN_HOST = os.environ.get("TICKETSCOPE_TUNNEL_HOST", "tunnel.ticketscope.te
 MCP_HEADERS = {"content-type": "application/json", "accept": "application/json, text/event-stream"}
 
 
-def _post(path: str, host: str, body: dict[str, Any]) -> httpx2.Response:
+def _post(
+    path: str, host: str, body: dict[str, Any], extra_headers: dict[str, str] | None = None
+) -> httpx2.Response:
     url, _ = gateway()
-    return httpx2.post(f"{url}{path}", headers={"Host": host, **MCP_HEADERS}, json=body, timeout=30)
+    headers = {"Host": host, **MCP_HEADERS, **(extra_headers or {})}
+    return httpx2.post(f"{url}{path}", headers=headers, json=body, timeout=30)
 
 
 def _tools_list(host: str) -> httpx2.Response:
-    return _post("/mcp", host, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    return _post("/mcp", host, body, mcp_auth_headers())
 
 
 def test_the_stand_in_tunnel_host_reaches_mcp() -> None:
@@ -228,6 +233,7 @@ def test_a_foreign_host_is_refused() -> None:
             "Host": "evil.example",
             "content-type": "application/json",
             "accept": "application/json, text/event-stream",
+            **mcp_auth_headers(),
         },
         json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
         timeout=30,

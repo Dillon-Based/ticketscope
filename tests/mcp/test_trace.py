@@ -19,7 +19,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 from tests import tempo
-from tests.kind import gateway
+from tests.kind import gateway, mcp_auth_headers
 from tests.waiting import eventually
 from ticketscope.mcp import spans as tool_spans
 
@@ -42,7 +42,7 @@ TRACE_TIMEOUT_SECONDS = 60
 @asynccontextmanager
 async def _client(extra_headers: dict[str, str] | None = None) -> AsyncIterator[Client]:
     url, host = gateway()
-    headers = {"Host": host, **(extra_headers or {})}
+    headers = {"Host": host, **mcp_auth_headers(), **(extra_headers or {})}
     async with (
         httpx2.AsyncClient(headers=headers, timeout=30) as http,
         Client(streamable_http_client(f"{url}/mcp", http_client=http)) as client,

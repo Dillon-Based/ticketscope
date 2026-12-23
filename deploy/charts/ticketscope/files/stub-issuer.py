@@ -1,9 +1,10 @@
 """A stub OAuth authorisation server for the kind integrated check. Test only.
 
 It publishes a discovery document and a JWKS for one in-memory RSA key, and mints a token
-for the configured audience at GET /mint. The imitated claims are the ones the AuthKit
-spike recorded. The key lives in memory and dies with the pod; nothing here is a secret
-worth keeping and nothing is stored.
+for the configured audience at GET /mint. A query parameter of /mint overrides the claim it
+names (`?exp=1`) and an empty one drops it (`?exp=`), so a check can get a bad token with a
+good signature. The imitated claims are the ones the AuthKit spike recorded. The key lives in
+memory and dies with the pod; nothing here is a secret worth keeping and nothing is stored.
 """
 
 import base64
@@ -12,6 +13,7 @@ import os
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qsl
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -33,7 +35,7 @@ def _jwks() -> dict:
     return {"keys": [{**entry, "n": _b64(numbers.n), "e": _b64(numbers.e)}]}
 
 
-def _mint() -> str:
+def _mint(query: str) -> str:
     now = int(time.time())
     claims = {
         "iss": ISSUER,
@@ -46,18 +48,23 @@ def _mint() -> str:
         "scope": "email offline_access openid profile",
         "client_id": "https://client.stub.test/client.json",
     }
+    for name, value in parse_qsl(query, keep_blank_values=True):
+        if value == "":
+            claims.pop(name, None)
+        else:
+            claims[name] = int(value) if name == "exp" else value
     return jwt.encode(claims, KEY, "RS256", {"kid": KID})
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        path = self.path.split("?", 1)[0]
+        path, _, query = self.path.partition("?")
         if path == "/.well-known/oauth-authorization-server":
             body = {"issuer": ISSUER, "jwks_uri": f"{ISSUER}/jwks"}
         elif path == "/jwks":
             body = _jwks()
         elif path == "/mint":
-            body = {"access_token": _mint()}
+            body = {"access_token": _mint(query)}
         elif path == "/healthz":
             body = {"status": "ok"}
         else:

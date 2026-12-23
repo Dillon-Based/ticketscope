@@ -1,5 +1,6 @@
-# PR check for the MCP server (epic-mcp-server): one kind deploy, then an MCP client calls
-# `search_similar_issues` through the Gateway. Skipped inside the reusable workflow, so the
+# PR check for the MCP server (epic-mcp-server, epic-mcp-oauth): one kind deploy, then the MCP
+# suite through the Gateway with auth off, and again after the same release is switched to auth
+# on, against the in-cluster stub issuer. Skipped inside the reusable workflow, so the
 # check keeps its name, `mcp-e2e / deploy`, when no path a kind deploy depends on changed.
 name: mcp-e2e
 
@@ -36,8 +37,17 @@ jobs:
     uses: ./.github/workflows/_kind-deploy.yml
     with:
       enabled: ${{ needs.changes.outputs.kind == 'true' }}
+      # `_kind-deploy.yml` runs this as `bash -c`, without `-e`, so it sets its own.
+      # The second kind-up.sh changes chart values only. GITHUB_ENV is cleared for it, so the
+      # runner-fit summary keeps the fresh cluster's time.
+      # The auth-off run leaves out test_auth_kind.py: its tests need auth on, and a skip in one
+      # report outranks a pass in another (scripts/live_results.py).
       # The unreachable-API case scales api to zero, so it is its own invocation after the
-      # main suite, never ordered within it (R-009). Its finalizer restores api.
+      # other suites, never ordered within them (R-009). Its finalizer restores api.
       check: |
-        uv run pytest -m kind tests/mcp --deselect tests/mcp/test_unreachable_api.py --junitxml=reports/mcp.xml
+        set -euo pipefail
+        uv run pytest -m kind tests/mcp --deselect tests/mcp/test_unreachable_api.py --deselect tests/mcp/test_auth_kind.py --junitxml=reports/mcp-auth-off.xml
+        GITHUB_ENV= TAG="$GITHUB_SHA" MCP_AUTH=1 scripts/kind-up.sh
+        export TICKETSCOPE_MCP_AUTH=1
+        uv run pytest -m kind tests/mcp --deselect tests/mcp/test_unreachable_api.py --junitxml=reports/mcp-auth-on.xml
         uv run pytest -m kind tests/mcp/test_unreachable_api.py --junitxml=reports/mcp-unreachable.xml

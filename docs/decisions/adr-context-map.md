@@ -30,11 +30,12 @@ These are the gaps the map exposes. They are listed, not fixed here.
 
 1. **Jira vocabulary is inside `core`.** `RESOLUTION_OUTCOME` (including entries such as `resolved at apache`), `MOJANG_BROWSE_URL`, `KEY_PATTERN` and `SnapshotIssueV2` are Corpus, and they sit beside the neutral model that Retrieval imports.
 2. **`core/pairs.py` serves two contexts.** `duplicate_clusters` is Corpus; `Pair`, `derive_pairs` and the pairs file are Evaluation.
-3. **`core/modes.py` holds an Evaluation concern.** `Mode.available` exists so eval can skip a mode; that is Evaluation's question, not Retrieval's.
-4. **The same name is spelled in several places.** `Kind`, `OutcomeStatus` and `OutcomeSource` are declared in `core/model.py` and again in `contract/search.py` (which may import only pydantic, so it cannot share them), and `ScoreKind` likewise.
-5. **Ubiquitous language has collisions** (the three meanings of "kind", "duplicate" and "hit" above).
+3. **The same name is spelled in several places.** `Kind`, `OutcomeStatus` and `OutcomeSource` are declared in `core/model.py` and again in `contract/search.py` (which may import only pydantic, so it cannot share them), and `ScoreKind` likewise.
+4. **Ubiquitous language has collisions** (the three meanings of "kind", "duplicate" and "hit" above).
 
 ## Consequences
+
+`Mode.available` stays in Retrieval: the API calls it to decide which modes it serves (`http/app.py`) as well as eval, so it is a Retrieval question that two contexts ask.
 
 - New code states its context. A module that needs a name from two contexts goes through the owner's public type, not its internals.
 - The follow-ups, each its own story: move the Jira-specific constants and `SnapshotIssueV2` under a `core` Corpus package or a `jira` translation module; split `core/pairs.py`; rename `Kind` (candidates: `BodyShape`) and `Scored` (to `Hit`); add a glossary. Renaming `Kind`'s values or the derivation changes `derivation_version` and so needs a reload and a new baseline; renaming the Python type alone does not.

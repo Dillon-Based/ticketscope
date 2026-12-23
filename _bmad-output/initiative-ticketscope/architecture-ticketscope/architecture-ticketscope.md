@@ -296,7 +296,7 @@ flowchart TD
 | --- | --- | --- |
 | `ci.yml` | PR | lint, types, import-linter, unit tests |
 | `_kind-deploy.yml` | `workflow_call` | build images → `scripts/kind-up.sh` → install `platform` + `ticketscope` |
-| `eval.yml` | PR (required) | `_kind-deploy` → eval Job → gate + results artifact |
+| `eval.yml` | PR (required; skipped when nothing that can move a score changed) + weekly on `main` | `_kind-deploy` → eval Job → gate + results artifact |
 | `mcp-e2e.yml` | PR | `_kind-deploy` → MCP client test against `/mcp` |
 | `env-up.yml` | dispatch | via OIDC: push images → terraform `env` apply → helm `platform` + `ticketscope` → record wall-clock duration |
 | `env-down.yml` | dispatch + schedule | the ordered teardown in AD-24 |

@@ -1,4 +1,5 @@
-# PR eval (epic-eval-gate): one kind deploy with the eval Job enabled. The Job runs as a
+# Eval (epic-eval-gate), on PRs that can move a score and weekly on main
+# (docs/decisions/adr-eval-runs-when-it-can-matter.md): one kind deploy with the eval Job enabled. The Job runs as a
 # Helm hook after load, as ticketscope_ro; the check reads its results line from the Job
 # log into reports/eval-results.json before any assertion, so _kind-deploy.yml's
 # always-run upload keeps it, then regenerates eval/pairs from the pinned asset.
@@ -6,6 +7,9 @@ name: eval
 
 on:
   pull_request:
+  schedule:
+    - cron: '17 6 * * 1' # Mondays 06:17 UTC, on main: catches what the PR rules miss
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,24 +28,41 @@ jobs:
   changes:
     runs-on: ubuntu-24.04
     outputs:
-      eval: ${{ steps.kind.outputs.eval }}
+      # Always outside a PR. A failed `changes` job leaves the required check unreported, which
+      # blocks the merge.
+      eval: ${{ github.event_name != 'pull_request' || steps.kind.outputs.eval == 'true' || steps.chart.outputs.chart == 'true' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
         id: kind
+        if: github.event_name == 'pull_request'
         with:
           filters: .github/kind-paths.yml
+      # A chart-only change runs the eval when it changes what the eval deploy renders.
+      - uses: azure/setup-helm@v5
+        if: steps.kind.outputs.eval == 'false' && steps.kind.outputs.eval_chart == 'true'
+        with:
+          version: v4.3.1
+      - name: Compare the rendered chart with the PR base
+        id: chart
+        if: steps.kind.outputs.eval == 'false' && steps.kind.outputs.eval_chart == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          python3 scripts/eval_chart_changed.py --base "$BASE_SHA" | tee -a "$GITHUB_OUTPUT"
 
   eval:
     needs: changes
     uses: ./.github/workflows/_kind-deploy.yml
     with:
       # Skipped inside the reusable workflow, so the required check keeps its name,
-      # `eval / deploy`, and reports skipped when no path that can move a score changed
-      # (the `eval` list in .github/kind-paths.yml).
+      # `eval / deploy`, and reports skipped when nothing that can move a score changed
+      # (the `eval` and `eval_chart` lists in .github/kind-paths.yml).
       enabled: ${{ needs.changes.outputs.eval == 'true' }}
       eval_enabled: true
-      base_sha: ${{ github.event.pull_request.base.sha }}
+      # Outside a PR, the commit itself: no baseline change, so the scores are gated as usual.
+      base_sha: ${{ github.event.pull_request.base.sha || github.sha }}
       # The gate runs after the eval check, on the results file it wrote, and diffs
       # eval/baseline.json against the PR base commit.
       check: uv run pytest -m kind tests/eval --junitxml=reports/eval.xml && uv run python -m ticketscope.jobs.eval.gate --baseline eval/baseline.json --results reports/eval-results.json --base-sha "$BASE_SHA"

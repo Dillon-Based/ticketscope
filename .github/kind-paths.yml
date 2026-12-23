@@ -37,8 +37,9 @@ containers:
 # deploy only when one of these changes (R7: every PR that can move a score is scored and
 # gated); otherwise `eval / deploy` reports skipped, as it does for kind. Retrieval and data
 # code, the snapshot and embedding pins, the model in the image, the pairs and baseline, and
-# the eval's own chart files and workflow. Not here: http, mcp, apiclient, the page, the
-# platform release and api's templates, which integrated-check covers.
+# the eval's own workflow. The chart is in `eval_chart`. Not here: http, mcp, apiclient, the
+# page, the platform release and kind-up.sh, which integrated-check runs on every such PR; the
+# weekly eval on main covers kind-up.sh's EVAL_ENABLED branch.
 eval:
   - 'src/ticketscope/core/**'
   - 'src/ticketscope/adapters/**'
@@ -49,13 +50,7 @@ eval:
   - 'migrations/**'
   - 'eval/**'
   - 'images/**'
-  - 'deploy/charts/ticketscope/Chart.yaml'
-  - 'deploy/charts/ticketscope/values.yaml'
-  - 'deploy/charts/ticketscope/values-kind.yaml'
-  - 'deploy/charts/ticketscope/templates/_helpers.tpl'
-  - 'deploy/charts/ticketscope/templates/database.yaml'
-  - 'deploy/charts/ticketscope/templates/jobs.yaml'
-  - 'scripts/kind-up.sh'
+  - 'scripts/eval_chart_changed.py'
   - 'tests/eval/**'
   - 'tests/*.py'
   - 'pyproject.toml'
@@ -63,3 +58,8 @@ eval:
   - '.github/workflows/eval.yml'
   - '.github/workflows/_kind-deploy.yml'
   - '.github/kind-paths.yml'
+
+# The chart the eval deploys. A PR that matches this list and not `eval` runs the eval only when
+# scripts/eval_chart_changed.py finds a change in the objects the eval uses.
+eval_chart:
+  - 'deploy/charts/ticketscope/**'

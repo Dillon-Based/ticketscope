@@ -95,7 +95,7 @@ jobs:
           tests/unit/test_chart_eval.py tests/unit/test_chart_embeddings.py
           tests/unit/test_embedding_threads.py tests/unit/test_chart_mcp.py
           tests/unit/test_chart_eks.py tests/unit/test_chart_auth.py
-          tests/unit/test_chart_stub_issuer_runs.py
+          tests/unit/test_chart_stub_issuer_runs.py tests/unit/test_eval_chart_changed.py
 
   terraform:
     runs-on: ubuntu-24.04

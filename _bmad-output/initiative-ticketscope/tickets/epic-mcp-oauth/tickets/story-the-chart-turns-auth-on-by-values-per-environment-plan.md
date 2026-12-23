@@ -3,7 +3,7 @@ title: 'The chart turns auth on by values, per environment'
 type: 'feature'
 ticket: '4'
 created: '2026-11-30'
-status: built
+status: done
 baseline_revision: d0cbd895819d02394714aca292f849b135fe9c74
 route: 'oneshot'
 route_source: 'auto'

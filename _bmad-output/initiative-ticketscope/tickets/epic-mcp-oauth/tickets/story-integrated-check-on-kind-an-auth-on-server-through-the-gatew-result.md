@@ -3,7 +3,7 @@ title: 'Integrated check on kind: an auth-on server through the Gateway'
 type: 'feature'
 ticket: '5'
 created: '2026-12-23'
-status: built
+status: done
 baseline_revision: d69e3e2659c428bdc9323ace8a98caca10154068
 route: 'full'
 route_source: 'auto'
@@ -91,7 +91,7 @@ All rows go through the Gateway with auth on, unless stated.
 ## Implementation Notes
 
 - The auth-state test sits in `tests/mcp/test_auth_state.py`, because it runs in both phases and `test_auth_kind.py` runs only with auth on.
-- Local checks passed (`scripts/check.sh`, the targeted pytest, Helm lint with auth on). The `-m kind` suites have not run: AC-1 to AC-4 wait on `mcp-e2e / deploy` on the PR.
+- Local checks passed (`scripts/check.sh`, the targeted pytest, Helm lint with auth on). The `-m kind` suites passed in `mcp-e2e / deploy` on PR #108 (run 51428745167, commit `4d80eb4`): 27 with auth off, 57 with auth on, and the unreachable-API case, none skipped.
 
 ## Plan Change Log
 

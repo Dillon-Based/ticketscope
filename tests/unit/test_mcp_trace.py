@@ -4,7 +4,6 @@ The tool span is the MCP SDK's own (it uses the global provider); `apiclient` op
 span and injects `traceparent`. A fake `/v1` records the headers it receives.
 """
 
-import asyncio
 import json
 import os
 from collections.abc import Callable, Iterator
@@ -12,12 +11,11 @@ from typing import Any
 
 import httpx2
 import pytest
-from opentelemetry import trace
-from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import SpanContext, SpanKind, StatusCode
 
+from tests.mcp import in_process, protocol
 from ticketscope import telemetry
 from ticketscope.apiclient import ApiClient
 from ticketscope.mcp import spans
@@ -32,10 +30,6 @@ pytestmark = pytest.mark.criterion(
 )
 
 HOST = "ticketscope.test"
-HEADERS = {
-    "content-type": "application/json",
-    "accept": "application/json, text/event-stream",
-}
 SEARCH_BODY: dict[str, Any] = {
     "mode": "hybrid",
     "score_kind": "rrf",
@@ -61,17 +55,8 @@ TRACE_B = "4bf92f3577b34da6a3ce929d0e0e4736"
 
 @pytest.fixture(scope="module")
 def exporter() -> Iterator[InMemorySpanExporter]:
-    """The SDK's tracer follows the global provider, which is write-once: register ours
-    (or attach to the one already there) once for this module."""
-    memory = InMemorySpanExporter()
-    provider = trace.get_tracer_provider()
-    if not isinstance(provider, TracerProvider):
-        provider = telemetry.tracer_provider(telemetry.SERVICE_MCP, "")
-        trace.set_tracer_provider(provider)
-    processor = SimpleSpanProcessor(memory)
-    provider.add_span_processor(processor)  # pyright: ignore[reportAttributeAccessIssue]
-    yield memory
-    processor.shutdown()
+    with in_process.span_exporter() as memory:
+        yield memory
 
 
 @pytest.fixture(autouse=True)
@@ -79,17 +64,8 @@ def _clear(exporter: InMemorySpanExporter) -> None:
     exporter.clear()
 
 
-def _rpc(
-    name: str, arguments: dict[str, Any], meta: dict[str, Any] | None = None
-) -> dict[str, Any]:
-    params: dict[str, Any] = {"name": name, "arguments": arguments}
-    if meta:
-        params["_meta"] = meta
-    return {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
-
-
 def _search(arguments: dict[str, Any] | None = None, **kw: Any) -> dict[str, Any]:
-    return _rpc("search_similar_issues", arguments or {"query": QUERY}, **kw)
+    return protocol.tool_call("search_similar_issues", arguments or {"query": QUERY}, **kw)
 
 
 def _run(
@@ -117,16 +93,13 @@ def _run(
     )
     app = build_app(settings, client)
 
-    async def main() -> None:
-        async with app.router.lifespan_context(app):
-            transport = httpx2.ASGITransport(app=app)
-            async with httpx2.AsyncClient(transport=transport, base_url=f"http://{HOST}") as http:
-                response = await http.post(
-                    "/mcp", headers={**HEADERS, **(headers or {})}, json=body
-                )
-                assert response.status_code == 200, response.text
+    async def scenario(http: httpx2.AsyncClient) -> None:
+        response = await http.post(
+            "/mcp", headers={**protocol.MCP_HEADERS, **(headers or {})}, json=body
+        )
+        assert response.status_code == 200, response.text
 
-    asyncio.run(main())
+    in_process.run(app, HOST, scenario)
 
 
 def _finished(exporter: InMemorySpanExporter) -> list[ReadableSpan]:
@@ -267,7 +240,7 @@ def test_a_5xx_sets_error_on_the_client_span(exporter: InMemorySpanExporter) -> 
 
 def test_get_issue_is_its_own_trace_with_a_get_client_span(exporter: InMemorySpanExporter) -> None:
     seen: list[httpx2.Request] = []
-    _run(_rpc("get_issue", {"key": "MCL-6629"}), seen=seen)
+    _run(protocol.tool_call("get_issue", {"key": "MCL-6629"}), seen=seen)
     finished = _finished(exporter)
     tool = _one(finished, SpanKind.SERVER)
     client = _one(finished, SpanKind.CLIENT)
@@ -285,7 +258,7 @@ def test_an_api_404_for_an_unknown_key_sets_error_status_on_the_tool_span(
 ) -> None:
     problem = {"type": "t", "title": "x", "status": 404, "detail": "no such issue"}
     _run(
-        _rpc("get_issue", {"key": "MCL-1"}),
+        protocol.tool_call("get_issue", {"key": "MCL-1"}),
         api=lambda r: httpx2.Response(
             404, json=problem, headers={"content-type": "application/problem+json"}
         ),
@@ -296,7 +269,10 @@ def test_an_api_404_for_an_unknown_key_sets_error_status_on_the_tool_span(
 
 
 def test_the_url_on_the_client_span_never_carries_a_query(exporter: InMemorySpanExporter) -> None:
-    _run(_rpc("get_issue", {"key": "MCL-6629?x=1"}), api=lambda r: httpx2.Response(404, text=""))
+    _run(
+        protocol.tool_call("get_issue", {"key": "MCL-6629?x=1"}),
+        api=lambda r: httpx2.Response(404, text=""),
+    )
     client = _one(_finished(exporter), SpanKind.CLIENT)
     assert "?" not in str((client.attributes or {})["url.full"])
 

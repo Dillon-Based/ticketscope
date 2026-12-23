@@ -7,8 +7,9 @@ from typing import Any
 import httpx2
 import pytest
 
+from tests.mcp import protocol
 from tests.unit.test_apiclient import recorded_problems
-from tests.unit.test_mcp_server import HEADERS, _call, _result, _run
+from tests.unit.test_mcp_server import _call, _run
 from ticketscope.apiclient import ApiClient
 from ticketscope.contract.search import K_MAX, K_MIN
 from ticketscope.mcp import main as mcp_main
@@ -18,7 +19,8 @@ from ticketscope.settings import Settings
 
 def _post_call(arguments: dict[str, Any]) -> Callable[[httpx2.AsyncClient], Any]:
     async def scenario(http: httpx2.AsyncClient) -> dict[str, Any]:
-        return _result(await http.post("/mcp", headers=HEADERS, json=_call(arguments)))
+        response = await http.post("/mcp", headers=protocol.MCP_HEADERS, json=_call(arguments))
+        return protocol.result(response)
 
     return scenario
 

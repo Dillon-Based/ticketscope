@@ -1,0 +1,32 @@
+# epic-grafana-dashboard stories, in build order. `id` is permanent, never reused.
+# One lane: both stories edit the platform chart and the same dashboard.
+
+[[entry]]
+id = 1
+type = "story"
+title = "An operator sees request rate and latency by mode on kind"
+description = "An operator opens one Grafana dashboard, installed by the platform release, and sees request rate and p95 latency for keyword, dense and hybrid search. The numbers come from the existing traces through the collector and a new in-cluster Prometheus, which story 2 builds on."
+verify = "On a PR, the kind check installs the platform release, sends searches in all three modes, and finds the dashboard in Grafana with no import; the request-rate panel's query returns a series per service and the latency panel's query returns one per mode (R1, R2, R5). No series carries ticketscope-jobs, no application code changed to emit metrics, and neither Prometheus nor Grafana has a public route (R6, R7)."
+covers = ["R1", "R2", "R5", "R6", "R7"]
+after = ["3.8", "6.5"]
+hitl = false
+risk = "medium"
+refine = true
+plan_checkpoint = true
+references = ["architecture — _bmad-output/initiative-ticketscope/architecture-ticketscope/architecture-ticketscope.md (AD-10, AD-11, AD-13, AD-14, AD-25)"]
+notes = ["The unit test for the telemetry chart asserts today that spanmetrics and Prometheus are absent; this story replaces that assertion.", "Recorded p95 values run from about 17 ms (keyword) to 213 ms (hybrid, log-heavy): choose histogram buckets that keep the three modes apart.", "A search over MCP also calls the API: count each service's own SERVER spans, so one call is not counted twice within a service."]
+
+[[entry]]
+id = 2
+type = "story"
+title = "An operator sees tool calls and errors, and the whole dashboard live on EKS"
+description = "The dashboard from story 1 also shows MCP tool calls by tool and errors by service, and works on the live environment. A person runs env-up, sends traffic, opens Grafana by port-forward and takes the screenshot."
+verify = "On a PR, the kind check makes calls to both tools and forces one failing call, and the tool-call and error panels' queries show them (R3, R4, R6). In a live window, env-up passes its smoke check in under 30 minutes with every platform pod Running on the two existing nodes, all four panels show data with no manual import, and a screenshot with no token or identifier is committed (R5, R8)."
+covers = ["R3", "R4", "R5", "R6", "R8"]
+after = [1, "4.7", "5.11"]
+hitl = true # a person runs env-up, sends traffic, port-forwards Grafana and takes the screenshot
+risk = "medium"
+refine = true
+done_checkpoint = true
+references = ["architecture — _bmad-output/initiative-ticketscope/architecture-ticketscope/architecture-ticketscope.md (AD-10, AD-11, AD-13, AD-24)", "runbook — docs/runbooks/eks-tracer.md"]
+notes = ["Node memory requests were 35% and 25% when recorded in story 5.2, but limits were 105% and 93%, and live peak was never measured. Record pod placement and restarts in the live window."]

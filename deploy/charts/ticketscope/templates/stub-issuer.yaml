@@ -34,6 +34,9 @@ spec:
       labels:
         {{- include "ticketscope.labels" . | nindent 8 }}
         app.kubernetes.io/component: stub-issuer
+      annotations:
+        # A changed script rolls the pod: it is read once, at start.
+        checksum/stub-issuer: {{ .Files.Get "files/stub-issuer.py" | sha256sum }}
     spec:
       containers:
         - name: stub-issuer

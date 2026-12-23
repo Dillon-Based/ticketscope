@@ -94,6 +94,33 @@ def test_the_mcp_verifier_accepts_a_token_the_running_chart_stub_mints(stub: str
         asyncio.run(verify("https://other.test/mcp"))
 
 
+@pytest.mark.parametrize(
+    ("claim", "value", "reason"),
+    [
+        ("exp", "1", "expired"),
+        ("iss", "https://evil.test", "bad_issuer"),
+        ("aud", "https://other.test/mcp", "bad_audience"),
+        ("exp", "", "invalid"),
+    ],
+)
+def test_a_minted_claim_override_is_refused_for_its_own_reason(
+    stub: str, claim: str, value: str, reason: str
+) -> None:
+    """The signature holds, so the kind check's bad claims are refused as bad claims."""
+    response = httpx2.get(f"{stub}/mint", params={claim: value}, timeout=5)
+    token = response.json()["access_token"]
+
+    async def verify() -> None:
+        config = mcp_auth.AuthConfig(issuer=stub, audience=AUDIENCE)
+        async with httpx2.AsyncClient(timeout=5) as http:
+            await mcp_auth.TokenVerifier(config, mcp_auth.KeyCache(stub, http)).verify(token)
+
+    with pytest.raises(mcp_auth.InvalidTokenError, match=f"^{reason}$"):
+        asyncio.run(verify())
+    claims = jwt.decode(token, options={"verify_signature": False})
+    assert claims.get(claim) == (int(value) if value == "1" else value or None)
+
+
 @pytest.mark.criterion("ticketscope--e6-s4--AC-1")
 def test_the_running_stub_serves_only_public_key_material_and_404s_the_rest(stub: str) -> None:
     jwks = httpx2.get(f"{stub}/jwks", timeout=5).json()["keys"]

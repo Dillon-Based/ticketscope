@@ -18,7 +18,7 @@ import pytest
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
-from tests.kind import gateway
+from tests.kind import gateway, mcp_auth_headers
 
 pytestmark = [
     pytest.mark.kind,
@@ -61,7 +61,7 @@ def api_at_zero() -> Iterator[None]:
 async def _client() -> AsyncIterator[Client]:
     url, host = gateway()
     async with (
-        httpx2.AsyncClient(headers={"Host": host}, timeout=60) as http,
+        httpx2.AsyncClient(headers={"Host": host, **mcp_auth_headers()}, timeout=60) as http,
         Client(streamable_http_client(f"{url}/mcp", http_client=http)) as client,
     ):
         yield client

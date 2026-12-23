@@ -18,6 +18,8 @@ from typing import Any
 import httpx2
 import pytest
 
+from tests.kind import mcp_auth_headers
+
 pytestmark = pytest.mark.kind
 
 CAPTURED = Path(__file__).parent / "captured"
@@ -35,7 +37,7 @@ def _send(fixture: Path) -> dict[str, Any]:
     if not url:
         pytest.fail("TICKETSCOPE_GATEWAY_URL must be set")
     captured = json.loads(fixture.read_text())
-    headers = {**captured["headers"], "Host": TUNNEL_HOST}
+    headers = {**captured["headers"], "Host": TUNNEL_HOST, **mcp_auth_headers()}
     response = httpx2.post(
         f"{url.rstrip('/')}/mcp", headers=headers, json=captured["body"], timeout=60
     )

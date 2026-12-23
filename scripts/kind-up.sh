@@ -19,6 +19,9 @@
 #                  model and api serves mode=dense; Helm waits longer for the load (default: off).
 #                  The no-pin path: when values.yaml pins an embedding asset, load loads that
 #                  asset and computes nothing, whatever this flag says.
+#   MCP_AUTH=1     turn mcp auth on (mcp.auth.enabled) against the in-cluster stub issuer
+#                  (mcp.auth.stubIssuer.enabled) and wait for it (default: off). A re-run
+#                  switches the same release either way.
 #   TUNNEL_HOSTNAME  the tunnel's hostname, added to the Gateway, the /mcp route and mcp's
 #                  allowed hosts (default: the stand-in in the kind values files;
 #                  set it empty, TUNNEL_HOSTNAME=, to add no tunnel host)
@@ -147,6 +150,10 @@ if [[ "${EMBEDDINGS_COMPUTE:-0}" == 1 ]]; then
   HELM_TIMEOUT="$(( ${HELM_TIMEOUT%m} + 25 ))m"
   log "embeddings on: load computes them unless values.yaml pins an embedding asset (it wins)"
 fi
+if [[ "${MCP_AUTH:-0}" == 1 ]]; then
+  EVAL_ARGS+=(--set mcp.auth.enabled=true --set mcp.auth.stubIssuer.enabled=true)
+  log "mcp auth on, against the stub issuer"
+fi
 helm --kube-context "$KCTX" upgrade --install ticketscope deploy/charts/ticketscope \
   --namespace "$APP_NS" --create-namespace \
   -f deploy/charts/ticketscope/values-kind.yaml \
@@ -167,6 +174,10 @@ log "waiting for api to be Ready"
 k -n "$APP_NS" rollout status deploy/ticketscope-api --timeout=5m
 READY_EPOCH=$(date +%s)
 log "api Ready: $((READY_EPOCH - START_EPOCH))s from kind-up start"
+if [[ "${MCP_AUTH:-0}" == 1 ]]; then
+  log "waiting for the stub issuer to be Ready"
+  k -n "$APP_NS" rollout status deploy/ticketscope-stub-issuer --timeout=5m
+fi
 # mcp is stateless and its probes never call api, so it is Ready on its own.
 log "waiting for mcp to be Ready"
 k -n "$APP_NS" rollout status deploy/ticketscope-mcp --timeout=5m

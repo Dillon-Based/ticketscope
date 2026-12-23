@@ -95,8 +95,8 @@ Sources were read in this order: the epic file, story 7.1, story 7.2, the epic's
 
 | Risk ID | Category | Description | Probability | Impact | Score | Mitigation | Owner | Timeline |
 | ------- | -------- | ----------- | ----------- | ------ | ----- | ---------- | ----- | -------- |
-| R-003 | TECH | "The histogram buckets have to separate that range", 17 ms to 213 ms (story 7.1 Notes). The connector's default buckets jump from 10 to 50 to 100 to 200 to 400 ms. Overall p95 is 118 ms for dense and 135 ms for hybrid (README), which share the 100–200 ms bucket. At 105 ms and 195 ms, both modes read 195 ms *(probe)*. Consequence: the panel shows two modes as one line, or in an order set by bucket edges, so R2 is met in form and false in substance. AC-4's 20 ms and 100 ms pass regardless. | 3 | 2 | 6 | Set explicit buckets that are dense between 10 and 300 ms. Extend AC-4 with a pair inside one default bucket (C-1). | Dillon; story 7.1 | AC-4 update before story 7.1's plan checkpoint |
-| R-004 | TECH | "Rates need at least two scrapes" (story 7.1 Notes). Waiting is not always enough: (a) a new histogram series starts at its first value, so `histogram_quantile` over `rate()` is `NaN` until a second batch of searches arrives *(probe)*; (b) the connector exports an initial 0 for a new `calls` series for one flush only, so a slower scrape can miss it, and the first error then adds nothing to `increase()` *(probe)*. Consequence: the operator sees an empty latency panel or a zero error count after a real failure, and a kind test that waits for data after one batch waits until it times out. | 3 | 2 | 6 | Set `scrape_interval` no longer than `metrics_flush_interval` (C-2). Kind tests and the live run send traffic in two rounds at least two scrapes apart. A test forces exactly one error on a series that did not exist. | Dillon; stories 7.1, 7.2 | Intervals in 7.1; single-error test in 7.2 |
+| R-003 | TECH | "The histogram buckets have to separate that range", 17 ms to 213 ms (story 7.1 Notes). The connector's default buckets jump from 10 to 50 to 100 to 200 to 400 ms. Overall p95 is 118 ms for dense and 135 ms for hybrid (README), which share the 100–200 ms bucket. At 105 ms and 195 ms, both modes read 195 ms *(probe)*. Consequence: the panel shows two modes as one line, or in an order set by bucket edges, so R2 is met in form and false in substance. AC-4's 20 ms and 100 ms pass regardless. | 3 | 2 | 6 | Set explicit buckets that are dense between 10 and 300 ms. Extend AC-4 with a pair inside one default bucket (C-1). | Dillon; story 7.1 | AC-4 updated 2026-12-23; buckets in 7.1 |
+| R-004 | TECH | "Rates need at least two scrapes" (story 7.1 Notes). Waiting is not always enough: (a) a new histogram series starts at its first value, so `histogram_quantile` over `rate()` is `NaN` until a second batch of searches arrives *(probe)*; (b) the connector exports an initial 0 for a new `calls` series for one flush only, so a slower scrape can miss it, and the first error then adds nothing to `increase()` *(probe)*. Consequence: the operator sees an empty latency panel or a zero error count after a real failure, and a kind test that waits for data after one batch waits until it times out. | 3 | 2 | 6 | Flush every 15 s and scrape every 10 s (C-2). Kind tests and the live run send traffic in two rounds at least two scrapes apart. A test forces exactly one error on a series that did not exist. | Dillon; stories 7.1, 7.2 | Intervals in 7.1; single-error test in 7.2 |
 | R-007 | OPS | "Limits were 105% and 93%, and live peak was never measured" (story 7.2 Notes), while the node group "stays at two `t4g.medium`" with about 3.3 GiB allocatable each. The Prometheus chart sets no `server` resources by default, and enables Alertmanager, kube-state-metrics, node-exporter and Pushgateway. Consequence: pods stay Pending and `env-up` fails, or memory pressure evicts `api` or a database instance in the live window that story 6.7 and the failure drill share. | 2 | 3 | 6 | Disable the four extra components. Set a memory request and limit on Prometheus and scrape only the collector. A render test holds both. Record requests, limits, placement and restarts live. If it does not fit, story 7.2 stops for a scope decision. | Dillon; stories 7.1, 7.2 | Render test in 7.1; live record in 7.2 |
 
 Score rationale:
@@ -123,20 +123,20 @@ Score rationale:
 
 | Risk ID | Category | Description | Probability | Impact | Score | Action |
 | ------- | -------- | ----------- | ----------- | ------ | ----- | ------ |
-| R-001 | TECH | "No other attribute becomes a label" (epic Constraints, AD-11), but one allowed label takes client input. The MCP SDK copies the requested tool name into `gen_ai.tool.name` and the span name before it checks that the tool exists. Consequence: each made-up name adds a tool-call series and memory use, and the connector sets no limit by default. The live endpoint admits only signed-in callers. | 1 | 2 | 2 | Decide C-4. Test one unknown tool name. Owner: Dillon; story 7.1. |
+| R-001 | TECH | "No other attribute becomes a label" (epic Constraints, AD-11), but one allowed label takes client input. The MCP SDK copies the requested tool name into `gen_ai.tool.name` and the span name before it checks that the tool exists. Consequence: each made-up name adds a tool-call series and memory use, and the connector sets no limit by default. The live endpoint admits only signed-in callers. | 1 | 2 | 2 | Set a series limit (C-4). Test one unknown tool name. Owner: Dillon; story 7.1. |
 | R-005 | OPS | "A new chart repository has to be added everywhere" (story 7.1 Notes). The guard test covers `kind-up.sh` and `ci.yml` but not `eks-crds.sh`, which `env-up` uses. Consequence: `helm dependency build` fails on EKS. The PR job `eks-gateway` runs the same script, so it would fail first, with a less direct message. | 1 | 2 | 2 | Add `scripts/eks-crds.sh` to the existing parametrised test. Owner: Dillon; story 7.1. |
 
-### Clarifications for the PO (not scored)
+### Clarifications (decided by the PO, 2026-12-23)
 
-None is decided yet. Each entry gives a proposal.
+All seven are recorded as Decisions in the epic's Notes.
 
-- **C-1, how finely the latency panel must separate modes.** AC-4 checks order for 20 ms and 100 ms only. *Proposed:* add a second pair, 118 ms and 135 ms, the recorded overall p95 of dense and hybrid. The two series must differ and keep their order.
-- **C-2, the scrape and flush intervals.** No source states them. The defaults are 1 minute (chart) and 60 s (connector), so data would take minutes to appear. *Proposed:* 15 s for both, set explicitly, with a render test that the scrape is not slower than the flush.
-- **C-3, "rises" in story 7.2's AC-2 and AC-3.** *Proposed:* "rises by exactly one", as story 7.1's AC-2 already does for requests, and a second AC-2 case with `api` unreachable, where two `mcp` spans carry `ERROR`.
-- **C-4, unknown tool names.** *Proposed:* set the connector's `aggregation_cardinality_limit`, and show an unknown name as its own series, because it is a real failed call.
-- **C-5, what one `ticketscope-mcp` request is.** The SDK opens a SERVER span for every protocol message (`initialize`, `tools/list`), not only `tools/call`. So one tool call by a new client counts as several requests, and a protocol error counts as an error. *Proposed:* accept this for R1 and R4, since the server did serve each message, and say "MCP messages" in the panel description. The tool-call panel shows the calls alone.
-- **C-6, which labels AC-7 allows.** The pipeline adds `collector_instance_id`, `otel_scope_name`, `exported_job`, `job` and `instance` *(probe)*. None is a span attribute. *Proposed:* AC-7's check is an allow-list: the six AD-11 names plus these five. Every panel aggregates over `collector_instance_id`, which changes when the collector restarts.
-- **C-7, names that will change upstream.** The v0.164.0 README deprecates `spanmetrics` for `span_metrics`, and says the default duration unit will change from `ms` to `s`, which renames the metric the latency panel reads. *Proposed:* use `span_metrics` and set the unit explicitly.
+- **C-1, how finely the latency panel must separate modes.** *Decided:* AC-4 gains a second pair, 118 ms and 135 ms, the recorded overall p95 of dense and hybrid. Buckets are set explicitly.
+- **C-2, the scrape and flush intervals.** *Decided:* flush every 15 s, scrape every 10 s. This replaces the first proposal of 15 s for both, which left no margin for a late scrape.
+- **C-3, "rises" in story 7.2's AC-2 and AC-3.** *Decided:* "rises by exactly one", with a second AC-2 case while `api` is unreachable, where two `mcp` spans carry `ERROR`.
+- **C-4, unknown tool names.** *Decided:* an unknown name shows as its own series, and the connector's `aggregation_cardinality_limit` is set. Story 7.1's plan picks the number.
+- **C-5, what one `ticketscope-mcp` request is.** *Decided:* every protocol message counts, and the panel's description says so. The tool-call panel shows the calls alone.
+- **C-6, which labels AC-7 allows.** *Decided:* a fixed list of eleven: the six AD-11 names plus `collector_instance_id`, `otel_scope_name`, `exported_job`, `job` and `instance`. The check ignores the histogram's own `le`. Every panel aggregates over `collector_instance_id`, which changes when the collector restarts.
+- **C-7, names that will change upstream.** *Decided:* the connector is configured as `span_metrics`, with its duration unit set to `ms`.
 
 ### Risk Category Legend
 
@@ -162,7 +162,7 @@ None is decided yet. Each entry gives a proposal.
 | Reliability | One failure is visible as one error | R-004, R-008 | Kind tests that force a single failure | `mcp-e2e` junit report |
 | Maintainability | Panels derive from AD-10 spans only; no application code changes (R6, AD-11) | - | Kind tests run the stored queries; diff review | Kind junit report; PR diff |
 
-**Unknown thresholds:** scrape and flush intervals (C-2), the p95 resolution the panel needs (C-1), Prometheus's memory request and limit, how soon a new event must appear on the dashboard, and a throughput target. None is guessed here.
+**Unknown thresholds:** the connector's series limit (C-4), Prometheus's memory request and limit, how soon a new event must appear on the dashboard, and a throughput target. None is guessed here.
 
 ---
 
@@ -183,8 +183,8 @@ None is decided yet. Each entry gives a proposal.
 - [x] Epic refined and sliced, with acceptance criteria for both stories
 - [x] Story 6.5 merged to `main` (`dc19119`), so CI has a token for tool calls
 - [ ] Branch `worktree-epic-7-slice` merged to `main`
-- [ ] C-1 to C-7 decided by the PO
-- [ ] Proposed Story Updates applied before story 7.1's plan checkpoint
+- [x] C-1 to C-7 decided by the PO (2026-12-23)
+- [x] Story updates applied before story 7.1's plan checkpoint
 - [ ] For story 7.2's live window: story 6.7's sign-in works, or the person has another signed-in client
 
 ## Exit Criteria
@@ -228,7 +228,7 @@ Risk score is supporting evidence and is not a required condition.
 | Requirement | R ids | Test Level | Risk Link | Test Count | Owner | Notes |
 | ----------- | ----- | ---------- | --------- | ---------- | ----- | ----- |
 | The latency panel tells the three modes apart | R2 | E2E | R-003 | 4 | Story 7.1 | Mechanism: coarse histogram buckets. Boundary: collector, Prometheus and Grafana, so E2E. Consequence: the operator reads the wrong mode as faster. Workaround: open the traces in Tempo. Scenarios, on the panel's stored query: (1) real searches in all three modes give exactly three series with finite values (AC-3). (2) Test spans of 20 ms and 100 ms: the faster mode has the lower p95 (AC-4). (3) Test spans of 118 ms and 135 ms: the two series differ and keep their order (C-1). (4) Each p95 in cases 2 and 3 lies in the same configured bucket as the true duration. |
-| The first events after a start are visible | R2, R4 | E2E | R-004 | 4 | Stories 7.1, 7.2 | Mechanism: a new series has no earlier sample to compare with. Boundary: collector and Prometheus, so E2E. Consequence: an empty panel, or a real failure shown as zero. Workaround: send more traffic. Scenarios: (1) the rendered scrape interval is not longer than the flush interval (C-2). (2) Two rounds of searches, at least two scrapes apart, give a finite p95 for each mode. (3) One failed call on an error series that did not exist before makes the error panel's query non-zero. (4) Every wait polls with a timeout and names the missing series when it fails, with no fixed sleep. |
+| The first events after a start are visible | R2, R4 | E2E | R-004 | 4 | Stories 7.1, 7.2 | Mechanism: a new series has no earlier sample to compare with. Boundary: collector and Prometheus, so E2E. Consequence: an empty panel, or a real failure shown as zero. Workaround: send more traffic. Scenarios: (1) the render sets a 15 s flush and a 10 s scrape (C-2). (2) Two rounds of searches, at least two scrapes apart, give a finite p95 for each mode. (3) One failed call on an error series that did not exist before makes the error panel's query non-zero. (4) Every wait polls with a timeout and names the missing series when it fails, with no fixed sleep. |
 | Prometheus fits the two existing nodes | R8 | E2E | R-007 | 4 | Stories 7.1, 7.2 | Mechanism: extra components and missing resource limits. Boundary: the `platform` and `ticketscope` releases on shared nodes, so E2E; the render checks support it. Consequence: `env-up` fails, or `api` or the database is evicted. Workaround: a larger node, which changes the monthly cost and needs a decision. Scenarios: (1) the EKS render has no Alertmanager, kube-state-metrics, node-exporter or Pushgateway. (2) Prometheus has a memory request and limit in the render. (3) *Live:* every pod in both namespaces is Ready while the AC-8 traffic runs (AC-7). (4) *Live:* requests and limits per node, placement and restart counts are recorded, and no container was OOM-killed. |
 | One failure is counted once, for the right service | R4 | E2E | R-008 | 6 | Story 7.2 | Mechanism: CLIENT and INTERNAL spans carry `ERROR` beside the SERVER span. Boundary: `mcp`, `api` and the pipeline, so E2E. Consequence: an inflated error rate. Workaround: check Tempo. Scenarios, on the raw counter with the panel's filter: (1) `get_issue` with an unknown key raises `ticketscope-mcp` by exactly 1 (AC-2). (2) The same call raises `ticketscope-api` by 0, because `/v1` answered 404 (AC-4). (3) A direct 422 from `/v1/search` raises `ticketscope-api` by 0 (AC-4). (4) A test trace with `ERROR` on the `api` SERVER span and its `retrieval` child raises `ticketscope-api` by exactly 1 (AC-3). (5) One tool call while `api` is scaled to zero raises `ticketscope-mcp` by exactly 1, not 2; it runs with `test_unreachable_api.py`. (6) Tempo holds one SERVER `ERROR` span for scenario 5's call. |
 | (C) The dashboard arrives with the release, and every panel's query works | R1, R5 | E2E | - | 4 | Stories 7.1, 7.2 | Constraint: R5. Consequence: a manual import, or a blank panel. Scenarios: (1) Grafana's API returns the dashboard, marked as provisioned, after a fresh install (AC-5). (2) Every panel names the provisioned Prometheus datasource, and every stored query runs with no error. (3) After API and MCP traffic, the request-rate query returns one series for each of the two services (AC-1). (4) A known number of MCP searches raises the `ticketscope-api` request count by that number (AC-2). |
@@ -249,7 +249,7 @@ is supporting evidence and is not a required condition.
 | ----------- | ----- | ---------- | --------- | ---------- | ----- | ----- |
 | Prometheus claims no volume | R8 | Integration | R-002 | 4 | Story 7.1 | Mechanism: a chart default that the teardown does not cover. Boundary: the chart render, so Integration. Consequence: a failed `env-up`, or a volume that keeps billing. Workaround: the leftover check names the volume, and a person deletes it. Scenarios: (1) default and (2) EKS renders hold no `PersistentVolumeClaim` or `volumeClaimTemplates` from the telemetry components. (3) Prometheus's data directory is an `emptyDir` in the render. (4) Positive control: the check fails with persistence turned on. |
 | The tool panels have live traffic | R3, R4 | E2E | R-006 | 2 | Story 7.2 | Mechanism: no signed-in client in the window. Boundary: AuthKit, Claude Desktop and the live server, so E2E. Consequence: a second window. Workaround: rerun the window. Scenarios, by a person: (1) before the dashboard look, one signed-in tool call succeeds. (2) The look and the screenshot are recorded before the node loss begins. |
-| Labels stay within the allow-list | R6 | E2E | R-001 | 3 | Story 7.1 | Mechanism: a client-supplied tool name, or an extra attribute copied to a label. Boundary: `mcp`, the collector and Prometheus, so E2E. Consequence: extra series and memory use. Workaround: restart Prometheus and the collector. Scenarios: (1) after real traffic, the metrics' labels are a subset of the C-6 allow-list (AC-7). (2) A search with a unique query string leaves that string in no label value. (3) A call to an unknown tool behaves as C-4 decides. |
+| Labels stay within the allow-list | R6 | E2E | R-001 | 3 | Story 7.1 | Mechanism: a client-supplied tool name, or an extra attribute copied to a label. Boundary: `mcp`, the collector and Prometheus, so E2E. Consequence: extra series and memory use. Workaround: restart Prometheus and the collector. Scenarios: (1) after real traffic, the metrics' labels are a subset of the C-6 allow-list (AC-7). (2) A search with a unique query string leaves that string in no label value. (3) A call to an unknown tool adds one series with that name, and the render sets `aggregation_cardinality_limit` (C-4). |
 | The new chart repository is added wherever the chart is built | R5 | Unit | R-005 | 2 | Story 7.1 | Mechanism: a missing `helm repo add`. Boundary: none, a file scan, so Unit. Consequence: `env-up` fails early. Workaround: add the line and rerun. Scenarios: (1) the existing repository test also covers `scripts/eks-crds.sh`. (2) `Chart.lock` pins the new dependency, through the existing lock test. |
 
 **Total P2**: 11 tests, ~4–8 hours
@@ -348,13 +348,13 @@ Full NFR PASS/CONCERNS/FAIL status is deferred to `nfr-assess` once evidence exi
 
 **Mitigation Strategy:** explicit buckets in `values.yaml`, dense between 10 and 300 ms. AC-4 gains the 118 ms and 135 ms pair (C-1).
 **Owner:** Dillon; story 7.1
-**Timeline:** AC update before 7.1's plan checkpoint
+**Timeline:** AC updated 2026-12-23; buckets in 7.1
 **Status:** Planned
 **Verification:** P1 row R-003, scenarios 2 to 4.
 
 ### R-004: The first events are invisible (Score: 6)
 
-**Mitigation Strategy:** scrape no slower than the flush (C-2), traffic in two rounds, and a test of one single error.
+**Mitigation Strategy:** a 15 s flush and a 10 s scrape (C-2), traffic in two rounds, and a test of one single error.
 **Owner:** Dillon; stories 7.1, 7.2
 **Timeline:** intervals in 7.1; single-error test in 7.2
 **Status:** Planned
@@ -370,16 +370,16 @@ Full NFR PASS/CONCERNS/FAIL status is deferred to `nfr-assess` once evidence exi
 
 ---
 
-## Proposed Story Updates
+## Story Updates (applied 2026-12-23)
 
-These are proposals for the PO. This workflow changed no epic or story file.
+The PO accepted these, and they are in the epic and story files.
 
-| Story | Item | Proposed change | Source |
+| Story | Item | Change | Source |
 | ----- | ---- | --------------- | ------ |
 | 7.1 | AC-4 | Add: "WHEN one mode's retrievals take 118 ms and another's take 135 ms, the latency panel shall show two different p95 values in that order." | R-003, C-1 |
 | 7.1 | AC-7 check | Compare against a fixed list: the six AD-11 names plus the five labels the pipeline adds. | C-6 |
 | 7.1 | Notes | Replace "wait for data rather than sleep" with "send traffic in two rounds, then wait for data": waiting after one batch never gives a p95. | R-004 |
-| 7.1 | Notes | Add: Prometheus server only, no volume, a memory limit, and scrape no slower than the flush. | R-002, R-004, R-007 |
+| 7.1 | Notes | Add: Prometheus server only, no volume, a memory limit, a 15 s flush and a 10 s scrape, and the connector name, unit and series limit. | R-002, R-004, R-007, C-2, C-4, C-7 |
 | 7.2 | AC-2, AC-3 checks | "rises" becomes "rises by exactly one". Add an AC-2 case with `api` unreachable: the unknown-key case cannot show a double count. | R-008, C-3 |
 | 7.2 | AC-8 input | "Searches in three modes" becomes "two rounds of searches in three modes". | R-004 |
 
@@ -396,8 +396,7 @@ These are proposals for the PO. This workflow changed no epic or story file.
 
 ### Dependencies
 
-1. C-1, C-2, C-6 and C-7: required before story 7.1's plan checkpoint. C-3 to C-5: required before story 7.2's plan.
-2. Story 6.7's sign-in: required before story 7.2's live look.
+1. Story 6.7's sign-in: required before story 7.2's live look.
 
 ### Risks to Plan
 

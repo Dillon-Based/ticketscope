@@ -25,7 +25,7 @@ Epic-level, because the run named epic 7 (`epic-grafana-dashboard`). No earlier 
 
 ## Step 3: Risks
 
-Eight risks. Three score 6: R-003 (buckets merge dense and hybrid), R-004 (first events invisible), R-007 (Prometheus on nodes whose memory limits are near or over 100%). Three score 4: R-002, R-006, R-008. Two score 2: R-001, R-005. Seven clarifications, C-1 to C-7, are open.
+Eight risks. Three score 6: R-003 (buckets merge dense and hybrid), R-004 (first events invisible), R-007 (Prometheus on nodes whose memory limits are near or over 100%). Three score 4: R-002, R-006, R-008. Two score 2: R-001, R-005. Seven clarifications, C-1 to C-7, all decided by the PO on 2026-12-23.
 
 ## Step 4: Coverage
 
@@ -34,5 +34,5 @@ Eight risks. Three score 6: R-003 (buckets merge dense and hybrid), R-004 (first
 ## Step 5: Output
 
 - Execution mode: sequential, one document.
-- Written: `test-design-epic-7.md`. No epic or story file was changed.
+- Written: `test-design-epic-7.md`. The run changed no epic or story file. After the PO's decisions on 2026-12-23, the epic Notes and both stories were updated.
 - Table checks passed: unique risk IDs, score equals probability times impact, one coverage row per risk, scenario counts equal to their totals.

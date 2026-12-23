@@ -78,3 +78,10 @@ An operator sees ticketscope's health and retrieval latency by mode at a glance 
 - Decision: two stories. The first proves the new pipeline end to end on kind with two panels; the second completes the dashboard and shows it live, with no separate setup, sweep or go-live story (user, 2026-12-23).
 - Decision: the wait on epic-mcp-oauth is pinned to story 6.5, the kind check with auth on. It settles the values and gives CI a token for tool calls. The live sign-in (6.7) is not a prerequisite (user, 2026-12-23).
 - Decision: story 2's live look shares one EKS window with story 6.7 and the failure drill, before the node loss (user, 2026-12-23).
+- Decision: the latency panel must keep 118 ms and 135 ms apart, the recorded overall p95 of dense and hybrid, so the histogram buckets are set explicitly (user, 2026-12-23; epic 7 test design C-1).
+- Decision: the collector flushes metrics every 15 s and Prometheus scrapes every 10 s. A scrape slower than the flush can miss a first error (user, 2026-12-23; epic 7 test design C-2).
+- Decision: one failure counts as exactly one error. The request and error panels count SERVER spans only (user, 2026-12-23; epic 7 test design C-3).
+- Decision: a call to a tool that does not exist shows as its own series, because it is a real failed call. The collector sets a limit on the number of series (user, 2026-12-23; epic 7 test design C-4).
+- Decision: every MCP protocol message counts as a `ticketscope-mcp` request, and the panel's description says so. The tool-call panel shows calls alone (user, 2026-12-23; epic 7 test design C-5).
+- Decision: the allowed labels are the six AD-11 names plus the five the pipeline adds: `collector_instance_id`, `otel_scope_name`, `exported_job`, `job` and `instance`. The histogram's own `le` is not counted (user, 2026-12-23; epic 7 test design C-6).
+- Decision: the connector is configured as `span_metrics`, the new name of `spanmetrics`, with its duration unit set to `ms` (user, 2026-12-23; epic 7 test design C-7).

@@ -9,17 +9,13 @@ import asyncio
 import json
 import secrets
 import time
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
-import httpx2
 import pytest
-from mcp import Client
-from mcp.client.streamable_http import streamable_http_client
 
 from tests import tempo
-from tests.kind import gateway, mcp_auth_headers
+from tests.mcp import cluster
 from tests.waiting import eventually
 from ticketscope.mcp import spans as tool_spans
 
@@ -37,17 +33,6 @@ QUERY = "game crashes when I open the launcher"
 SEARCH = "search_similar_issues"
 GET_ISSUE = "get_issue"
 TRACE_TIMEOUT_SECONDS = 60
-
-
-@asynccontextmanager
-async def _client(extra_headers: dict[str, str] | None = None) -> AsyncIterator[Client]:
-    url, host = gateway()
-    headers = {"Host": host, **mcp_auth_headers(), **(extra_headers or {})}
-    async with (
-        httpx2.AsyncClient(headers=headers, timeout=30) as http,
-        Client(streamable_http_client(f"{url}/mcp", http_client=http)) as client,
-    ):
-        yield client
 
 
 class Window(NamedTuple):
@@ -68,7 +53,7 @@ def _call(
     """One call on a connection of its own: the result and the window it ran in."""
 
     async def run() -> Any:
-        async with _client(headers) as client:
+        async with cluster.mcp_client(headers, timeout=30) as client:
             return await client.call_tool(tool, arguments, meta=meta)  # pyright: ignore[reportArgumentType]
 
     since_ns = time.time_ns()
@@ -215,7 +200,7 @@ def test_an_unknown_mode_gives_an_error_tool_span() -> None:
 
 def test_get_issue_is_its_own_trace() -> None:
     async def first_key() -> str:
-        async with _client() as client:
+        async with cluster.mcp_client(timeout=30) as client:
             result = await client.call_tool(SEARCH, {"query": QUERY, "mode": "keyword", "k": 1})
         assert result.structured_content is not None
         return str(result.structured_content["results"][0]["issue"]["key"])

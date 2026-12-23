@@ -5,28 +5,22 @@ Needs `TICKETSCOPE_GATEWAY_URL` (e.g. `http://172.18.0.5`) and `TICKETSCOPE_GATE
 """
 
 import asyncio
-import json
-import os
 import re
 import subprocess
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx2
 import jsonschema
 import pytest
-from mcp import Client
-from mcp.client.streamable_http import streamable_http_client
 
 from tests.kind import gateway, mcp_auth_headers
+from tests.mcp import cluster, protocol
 from tests.target import CHART_VALUES
 from tests.waiting import eventually
 from ticketscope.contract.search import IssueResponse, SearchResponse
 
 pytestmark = pytest.mark.kind
 
-NAMESPACE = os.environ.get("TICKETSCOPE_NAMESPACE", "ticketscope")
 QUERY = "game crashes when I open the launcher"
 TOOL = "search_similar_issues"
 GET_ISSUE = "get_issue"
@@ -39,19 +33,9 @@ def _default_mode() -> str:
     return match.group(1)
 
 
-@asynccontextmanager
-async def _client() -> AsyncIterator[Client]:
-    url, host = gateway()
-    async with (
-        httpx2.AsyncClient(headers={"Host": host, **mcp_auth_headers()}, timeout=30) as http,
-        Client(streamable_http_client(f"{url}/mcp", http_client=http)) as client,
-    ):
-        yield client
-
-
 async def _search(arguments: dict[str, Any]) -> dict[str, Any]:
     """One call on a connection of its own; the result as structured content."""
-    async with _client() as client:
+    async with cluster.mcp_client(timeout=30) as client:
         result = await client.call_tool(TOOL, arguments)
     assert not result.is_error, result
     assert result.structured_content is not None
@@ -60,7 +44,7 @@ async def _search(arguments: dict[str, Any]) -> dict[str, Any]:
 
 def _output_schema() -> dict[str, Any]:
     async def fetch() -> dict[str, Any]:
-        async with _client() as client:
+        async with cluster.mcp_client(timeout=30) as client:
             tools = {t.name: t for t in (await client.list_tools()).tools}
         tool = tools[TOOL]
         assert tool.output_schema is not None
@@ -78,7 +62,7 @@ def _direct_search(payload: dict[str, Any]) -> dict[str, Any]:
 
 def test_tools_list_advertises_search_similar_issues() -> None:
     async def fetch() -> list[Any]:
-        async with _client() as client:
+        async with cluster.mcp_client(timeout=30) as client:
             return (await client.list_tools()).tools
 
     tools = {tool.name: tool for tool in asyncio.run(fetch())}
@@ -107,7 +91,7 @@ def test_an_unknown_mode_is_a_tool_error_with_the_api_detail() -> None:
     detail = direct.json()["detail"]
 
     async def call() -> Any:
-        async with _client() as client:
+        async with cluster.mcp_client(timeout=30) as client:
             return await client.call_tool(TOOL, payload)
 
     result = asyncio.run(call())
@@ -117,26 +101,10 @@ def test_an_unknown_mode_is_a_tool_error_with_the_api_detail() -> None:
 
 
 def test_tools_call_works_without_initialize() -> None:
-    url, host = gateway()
-    response = httpx2.post(
-        f"{url}/mcp",
-        headers={
-            "Host": host,
-            "content-type": "application/json",
-            "accept": "application/json, text/event-stream",
-            **mcp_auth_headers(),
-        },
-        json={
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": TOOL, "arguments": {"query": QUERY, "mode": "keyword"}},
-        },
-        timeout=30,
-    )
+    call = protocol.tool_call(TOOL, {"query": QUERY, "mode": "keyword"})
+    response = cluster.post("/mcp", call, headers=mcp_auth_headers())
     assert response.status_code == 200, response.text
-    data = next(line for line in response.text.splitlines() if line.startswith("data: "))
-    result = json.loads(data.removeprefix("data: "))["result"]
+    result = protocol.result(response)
     assert result["isError"] is False
     assert result["structuredContent"]["mode"] == "keyword"
 
@@ -146,7 +114,7 @@ def _mcp_pods() -> list[str]:
         [
             "kubectl",
             "-n",
-            NAMESPACE,
+            cluster.NAMESPACE,
             "get",
             "pods",
             "-l",
@@ -163,7 +131,7 @@ def _mcp_pods() -> list[str]:
 
 def _pod_log(pod: str) -> str:
     return subprocess.run(
-        ["kubectl", "-n", NAMESPACE, "logs", pod],
+        ["kubectl", "-n", cluster.NAMESPACE, "logs", pod],
         capture_output=True,
         text=True,
         check=True,
@@ -190,26 +158,12 @@ def test_fresh_connections_are_served_by_both_replicas() -> None:
     eventually(both_logged, timeout=60, interval=2)
 
 
-# The stand-in in kind values; locally, the host kind-up.sh was given as TUNNEL_HOSTNAME.
-STAND_IN_HOST = os.environ.get("TICKETSCOPE_TUNNEL_HOST", "tunnel.ticketscope.test")
-MCP_HEADERS = {"content-type": "application/json", "accept": "application/json, text/event-stream"}
-
-
-def _post(
-    path: str, host: str, body: dict[str, Any], extra_headers: dict[str, str] | None = None
-) -> httpx2.Response:
-    url, _ = gateway()
-    headers = {"Host": host, **MCP_HEADERS, **(extra_headers or {})}
-    return httpx2.post(f"{url}{path}", headers=headers, json=body, timeout=30)
-
-
 def _tools_list(host: str) -> httpx2.Response:
-    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
-    return _post("/mcp", host, body, mcp_auth_headers())
+    return cluster.post("/mcp", protocol.rpc("tools/list"), host=host, headers=mcp_auth_headers())
 
 
 def test_the_stand_in_tunnel_host_reaches_mcp() -> None:
-    response = _tools_list(STAND_IN_HOST)
+    response = _tools_list(cluster.TUNNEL_HOST)
     assert response.status_code == 200, response.text
     assert TOOL in response.text
 
@@ -221,23 +175,12 @@ def test_the_kind_host_still_reaches_mcp() -> None:
 
 @pytest.mark.parametrize("path", ["/v1/search", "/"])
 def test_the_tunnel_host_reaches_nothing_but_mcp(path: str) -> None:
-    response = _post(path, STAND_IN_HOST, {"query": QUERY})
+    response = cluster.post(path, {"query": QUERY}, host=cluster.TUNNEL_HOST)
     assert response.status_code == 404, (path, response.status_code)
 
 
 def test_a_foreign_host_is_refused() -> None:
-    url, _ = gateway()
-    response = httpx2.post(
-        f"{url}/mcp",
-        headers={
-            "Host": "evil.example",
-            "content-type": "application/json",
-            "accept": "application/json, text/event-stream",
-            **mcp_auth_headers(),
-        },
-        json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
-        timeout=30,
-    )
+    response = _tools_list("evil.example")
     assert 400 <= response.status_code < 500, response.status_code
     assert "Traceback" not in response.text
 
@@ -248,7 +191,7 @@ def test_get_issue_round_trips_a_key_taken_from_a_search() -> None:
     assert key, "the v2 corpus gives every issue a key"
 
     async def call(arguments: dict[str, Any]) -> Any:
-        async with _client() as client:
+        async with cluster.mcp_client(timeout=30) as client:
             return await client.call_tool(GET_ISSUE, arguments)
 
     result = asyncio.run(call({"key": key}))

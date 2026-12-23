@@ -10,7 +10,6 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, cast
 from urllib.parse import urlsplit
@@ -80,15 +79,9 @@ class KeyCache:
     cooling down; beyond that it counts as absent and the call is refused (503).
     """
 
-    def __init__(
-        self,
-        issuer: str,
-        http: httpx2.AsyncClient,
-        clock: Callable[[], float] | None = None,
-    ) -> None:
+    def __init__(self, issuer: str, http: httpx2.AsyncClient) -> None:
         self._issuer = issuer.rstrip("/")
         self._http = http
-        self._clock = clock or (lambda: _now())
         self._keys: dict[str, Any] = {}
         self._filled_at: float | None = None
         self._attempted_at: float | None = None
@@ -101,11 +94,11 @@ class KeyCache:
         A cached `kid` never waits behind another request's fetch: while one is in flight, the
         cached key answers while it is within its stale grace.
         """
-        now = self._clock()
+        now = _now()
         if kid in self._keys and (self._is_fresh(now) or self._lock.locked()):
             return self._cached(kid, now)
         async with self._lock:
-            now = self._clock()
+            now = _now()
             fresh = self._is_fresh(now)
             if fresh and kid in self._keys:
                 return self._keys[kid]
@@ -116,14 +109,13 @@ class KeyCache:
             self._attempted_at = now
             try:
                 self._keys = await self._fetch()
-                self._filled_at = self._clock()
+                self._filled_at = _now()
                 self._failed = False
                 if not fresh:
                     self._attempted_at = None
             except KeysUnavailableError:
                 self._failed = True
-                self._attempted_at = now
-                return self._cached(kid, self._clock())
+                return self._cached(kid, _now())
             return self._keys.get(kid)
 
     def _is_fresh(self, now: float) -> bool:

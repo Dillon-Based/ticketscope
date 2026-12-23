@@ -138,15 +138,23 @@ carried_to: epic-eks-environment (5), where corpus reloads first run under live 
 - source_plan: `_bmad-output/initiative-ticketscope/tickets/epic-mcp-oauth/tickets/story-tracer-mcp-refuses-a-tokenless-call-and-answers-a-call-with-plan.md`
   summary: A malformed JWKS entry makes `RSAAlgorithm.from_jwk` raise and the whole key fetch fail, so every token gets 503 once the cache expires; entries with `use: "enc"` are also accepted as signing keys.
   evidence: Fresh review of PR #104 (2026-11-27), `src/ticketscope/mcp/auth.py` `KeyCache._fetch`. Story 6.3 owns unreachable keys and key handling: skip entries that fail to parse or are not `use: sig`, and keep the rest.
+  resolution: resolved by story 6.3 (PR #105, d0cbd89): `_usable_keys` skips an entry that does not parse or is not for signing, and keeps the rest; proved by `test_a_bad_jwks_entry_is_skipped_and_the_good_key_still_verifies` and `test_a_key_for_encryption_is_skipped` (`tests/mcp/test_auth.py`).
 
 - source_plan: `_bmad-output/initiative-ticketscope/tickets/epic-mcp-oauth/tickets/story-tracer-mcp-refuses-a-tokenless-call-and-answers-a-call-with-plan.md`
   summary: The discovery document's `issuer` is not compared with the configured issuer (RFC 8414 section 3.3) and `jwks_uri` is used whatever its scheme or host.
   evidence: Fresh review of PR #104 (2026-11-27); the story's own review rejected it because the configured issuer is the trust root. Story 6.3 decides: check `issuer` equality and require an https `jwks_uri` on EKS.
+  resolution: resolved by story 6.3 (PR #105, d0cbd89): `KeyCache._fetch` refuses a discovery document whose `issuer` differs (a trailing slash aside) and, under an https issuer, a `jwks_uri` that is not https; proved by `test_a_discovery_document_that_does_not_match_the_issuer_is_503` (`tests/mcp/test_auth.py`). The host of `jwks_uri` is not restricted.
 
 - source_plan: `_bmad-output/initiative-ticketscope/tickets/epic-mcp-oauth/tickets/story-tracer-mcp-refuses-a-tokenless-call-and-answers-a-call-with-plan.md`
   summary: A token signed by a key rotated in shortly after a cache fill is refused with 401 invalid_token for up to `MIN_REFETCH_SECONDS` (30 s), which can push a client to refresh or sign in again.
   evidence: Fresh review of PR #104 (2026-11-27); pinned today by `test_a_new_key_inside_the_refetch_interval_is_refused_not_refetched`. Story 6.3's rotation criterion decides: exempt the first unknown-kid refetch after a fill, or answer 503 while the window blocks it.
+  resolution: resolved by story 6.3 (PR #105, d0cbd89): the first unknown-`kid` refetch after a fill goes at once; proved by `test_a_key_rotated_in_right_after_a_fill_is_admitted_by_one_refetch` (`tests/mcp/test_auth.py`).
 
 - source_plan: `_bmad-output/initiative-ticketscope/tickets/epic-mcp-oauth/tickets/story-tracer-mcp-refuses-a-tokenless-call-and-answers-a-call-with-plan.md`
   summary: Refusals do not follow RFC 6750 section 3.1: a non-Bearer scheme gets `error="invalid_token"` (it should get a bare challenge), and two Authorization headers get 401 (it should be 400 `invalid_request`).
   evidence: Fresh review of PR #104 (2026-11-27); pinned today by `test_a_malformed_or_non_bearer_header_is_401_invalid_token` and `test_two_authorization_headers_are_401_invalid_token`. Story 6.3 owns the refusal cases.
+  resolution: resolved by story 6.3 (PR #105, d0cbd89): a non-Bearer scheme gets a bare challenge and two `Authorization` headers get 400 `invalid_request`; proved by `test_a_non_bearer_header_gets_a_bare_challenge` and `test_two_authorization_headers_are_400_invalid_request` (`tests/mcp/test_auth.py`).
+
+- source_plan: `_bmad-output/initiative-ticketscope/tickets/epic-mcp-oauth/tickets/story-bad-tokens-and-unreachable-keys-are-refused-never-admitted-plan.md`
+  summary: The verifier ignores a JWK's `key_ops`, so a key whose issuer-designated operations leave out `verify` is still accepted as a signing key (medium).
+  evidence: Story 6.3's review deferred it twice but never entered it here. `_usable_keys` in `src/ticketscope/mcp/auth.py` checks `kty` and `use` only. The fix is to skip an entry that has a `key_ops` without `verify`; it changes which tokens are admitted, so story 6.6 (cleanup only) left it.

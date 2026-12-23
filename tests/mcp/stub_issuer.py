@@ -5,6 +5,7 @@ It generates RSA keys, serves the discovery document and the JWKS through an
 """
 
 import base64
+import json
 import time
 import uuid
 from typing import Any
@@ -23,6 +24,16 @@ LIFETIME_SECONDS = 300
 def _b64(number: int) -> str:
     raw = number.to_bytes((number.bit_length() + 7) // 8, "big")
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def unsigned_token(claims: dict[str, Any], kid: str) -> str:
+    """An `alg: none` token with an empty signature."""
+
+    def part(value: dict[str, Any]) -> str:
+        return base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=").decode()
+
+    header = {"alg": "none", "typ": "JWT", "kid": kid}
+    return f"{part(header)}.{part(claims)}."
 
 
 class StubIssuer:

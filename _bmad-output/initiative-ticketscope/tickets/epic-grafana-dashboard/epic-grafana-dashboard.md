@@ -6,8 +6,8 @@ covers: [R9]
 sources: []
 companions: []
 after: []
-refined: false
-risk: low
+refined: true
+risk: medium
 ---
 
 # One Grafana dashboard shows the service's telemetry
@@ -27,6 +27,25 @@ Its metrics come from the spans that epics 1, 3 and 4 emit, through the collecto
 
 An operator sees ticketscope's health and retrieval latency by mode at a glance on the live environment (initiative R9).
 
+## Requirements
+
+- R1 (parent R9): WHEN an operator opens the dashboard, the dashboard shall show the rate of requests served by `ticketscope-api` and `ticketscope-mcp`, one series per service.
+- R2 (parent R9): WHEN searches have run in keyword, dense and hybrid mode, the dashboard shall show the p95 retrieval latency of each mode as its own series.
+- R3 (parent R9): WHEN MCP tools have been called, the dashboard shall show the rate of tool calls, one series per tool.
+- R4 (parent R9): IF a served request or a tool call ends with span status `ERROR`, THEN the dashboard shall count it in an error-rate panel, one series per service.
+- R5 (parent R9): WHEN the `platform` release is installed on kind or EKS, Grafana shall hold the dashboard with no manual import.
+- R6 (parent R9): The dashboard shall derive every panel from AD-10 spans, with `ticketscope-jobs` spans excluded.
+- R7 (parent R9): The `platform` release shall expose neither Prometheus nor Grafana outside the cluster.
+- R8 (parent R9; initiative R10): WHEN `env-up` runs with Prometheus included, the environment shall pass its smoke check in under 30 minutes on the existing node group.
+
+## Constraints
+
+- **Pipeline:** the collector's `spanmetrics` connector feeds Prometheus. Its dimensions are the six AD-11 names, and no other attribute becomes a label (AD-11).
+- **Apps:** the apps emit traces and JSON logs only; this epic adds no metric to application code (AD-11).
+- **Release:** Prometheus and the dashboard ship in the `platform` release, installed by the workflow with Helm (AD-13, AD-23).
+- **Values:** their defaults live in `values.yaml`; environment files hold environment facts only (AD-25).
+- **Cost:** the node group stays at two `t4g.medium` (epic-eks-environment Notes, 2026-11-12).
+
 ## Done when
 
 - The dashboard is provisioned by the platform release, with no manual import (R9).
@@ -37,6 +56,8 @@ An operator sees ticketscope's health and retrieval latency by mode at a glance 
 
 - This is the first epic on the brief's cut list. Only one dashboard is in scope. Tempo and Grafana themselves ship in epic-search-baseline, so a cut keeps trace viewing.
 - Out: hand-written application metrics; the apps emit traces only.
+- Out: refused sign-ins. The auth check answers before any span opens, so no span-derived panel can count them; they stay in the `mcp` logs.
+- Out: alerts, a second dashboard and metrics that outlive the environment.
 
 ## References
 
@@ -50,3 +71,10 @@ An operator sees ticketscope's health and retrieval latency by mode at a glance 
 - Waits on epic-eks-environment because: it needs the live environment and its values file.
 - Waits on epic-mcp-oauth because: both edit the EKS values file, and this order follows the cut order, so a cut drops this epic first.
 - Decision: Adopted the architecture spine. Metrics come from spanmetrics into Prometheus, and the reason for the wait on epic-mcp-oauth was restated now that ingress is a fixed route table (user, 2026-11-05).
+- Decision: latency is shown as p95, the measure the README results table already uses (user, 2026-12-23).
+- Decision: "errors" means span status `ERROR`. A request refused as invalid (4xx) is not counted as a server error (user, 2026-12-23).
+- Decision: metrics are kept for the environment's life only, with no persistent volume, as Tempo's traces are (user, 2026-12-23).
+- Decision: AD-10's span and attribute names stay as they are. The spine asks for the GenAI naming drift to be revisited by this epic; none of the six AD-11 dimensions depends on the drifted `gen_ai.retrieval.top_k`, so a rename is left out (user, 2026-12-23).
+- Decision: two stories. The first proves the new pipeline end to end on kind with two panels; the second completes the dashboard and shows it live, with no separate setup, sweep or go-live story (user, 2026-12-23).
+- Decision: the wait on epic-mcp-oauth is pinned to story 6.5, the kind check with auth on. It settles the values and gives CI a token for tool calls. The live sign-in (6.7) is not a prerequisite (user, 2026-12-23).
+- Decision: story 2's live look shares one EKS window with story 6.7 and the failure drill, before the node loss (user, 2026-12-23).

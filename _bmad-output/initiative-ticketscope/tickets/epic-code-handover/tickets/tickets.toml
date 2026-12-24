@@ -1,0 +1,110 @@
+# epic-code-handover stories, in build order. `id` is permanent, never reused.
+# 1 is a spike and gates everything: an architecture pass follows it, before 2 is planned.
+# Lane: 2 → 4 edit the load job. 3 and 6 can run beside 4. 5 needs 3 and the spike's decisions.
+# Tests use public repositories only; the private-access test uses a git server inside the test cluster (INV-3).
+# Drafts: 2 to 8 are refined after the spike.
+
+[[entry]]
+id = 1
+type = "spike"
+title = "Spike: search holds up over dozens of large Java repositories"
+description = "Loads at least 30 public Java repositories with epic 10's design and measures top-10 results, search time, load time, memory and database size, with and without test files and with and without the codebase named. Tries dense search only if keyword search misses the rule. Compares Java parsers."
+verify = "A findings note holds the real and control counts, timings and sizes; the epic's Notes gains dated decisions for the top-10 floor, the time limit, test files, dense search and the Java parser."
+covers = ["E12-REQ-11", "E12-REQ-12"]
+after = ["10.1"]
+hitl = true # the author approves the repositories, writes the questions and signs the decision
+risk = "high"
+plan_checkpoint = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Tracer: two listed repositories, one private, are searched together"
+description = "The chart takes a list of repositories (name, git URL, branch, folders, file types) and the name of a Secret the team creates. load-code clones each with plain git and loads it as its own codebase. A list_codebases tool names them with commit and load time. The token goes to git through a credential helper, never in a URL or an argument. The app image gains git."
+verify = "On kind, against a git server in the cluster that refuses a clone without the token, both repositories load; an MCP client lists them, searches both, and searches one by name; the same path in both returns the right text for each. A marker token is found in no log line, span, error, database row or process argument, including when the token is wrong."
+covers = ["E12-REQ-01", "E12-REQ-02", "E12-REQ-03", "E12-REQ-04", "E12-REQ-10"]
+invariants = ["INV-1", "INV-2"]
+after = [1]
+hitl = false
+risk = "high"
+plan_checkpoint = true
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "A Java match is shown as its method, and any other file as the lines that match"
+description = "load-code gives a Java file one excerpt for each method, constructor and type, with the parser the spike chose, outside core. Annotations belong to the excerpt, as Python decorators do. A file with no parser, or that does not parse, gets fixed line windows. AD-29's order still picks the excerpt."
+verify = "Fixture files with line ranges written by hand cover annotations, nested and anonymous classes, records, interfaces, lambdas and a syntax error; a match late in a long YAML or SQL file returns the window that holds it, not the first lines."
+covers = ["E12-REQ-08", "E12-REQ-09"]
+invariants = ["INV-2"]
+after = [2]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Repositories stay current, and one failure stops only itself"
+description = "A scheduled job brings each listed repository to its branch's latest commit and re-indexes only changed files, each repository in its own transaction. A failed one keeps its old index and is reported by name. A repository taken off the list is deleted. Two runs never overlap."
+verify = "On kind: a pushed change, rename and deletion are found by the next run, and unchanged files are not rewritten; with one of three repositories unreachable, the other two update and the third still answers at its old commit; a rewritten branch history loads correctly; a removed repository leaves no rows."
+covers = ["E12-REQ-05", "E12-REQ-06", "E12-REQ-07"]
+invariants = ["INV-1"]
+after = [2]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "The right file is in the top 10 at the team's size"
+description = "Applies the spike's decisions on test files, ranking and dense search, and sets the resource defaults. If the spike chose dense search over code, this story is split before it is planned."
+verify = "The spike's questions and repositories, re-run on the product, meet the accepted top-10 floor and time limit, with the control count beside them; story 10.1's top-10 check still passes."
+covers = ["E12-REQ-11", "E12-REQ-12"]
+invariants = ["INV-2", "INV-3"]
+after = [1, 3]
+hitl = false
+risk = "high"
+plan_checkpoint = true
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "The team measures its own results and can share them safely"
+description = "A command the team runs against its installation with its own question file. It prints the top-10 count, the control count, search timings, and load results as counts, so a person can paste the output to the author. The runbook explains how to write about 20 questions."
+verify = "Run over fixtures with marker strings in the source, paths, questions and repository names, the output holds none of them, on success and on each failure; a wrong path in the question file is reported by its line number."
+covers = ["E12-REQ-13"]
+invariants = ["INV-1"]
+after = [2]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "The service installs with code search only and nothing of the author's"
+description = "The chart gains a code-only setting: no issue corpus, no load Job, the issue tools not listed, and Ready once a code index is loaded or being loaded. Images come from a registry the team chooses. Hostname, sign-in provider, storage and backups are values with no default of the author's. Adds the runbook, with sizing from the spike and what backups contain."
+verify = "On a clean kind cluster with no access to the author's domain, registry or buckets, the code-only install becomes Ready and answers a code search; the rendered chart holds no author hostname, account id or registry; the default install still serves issues as before."
+covers = ["E12-REQ-14", "E12-REQ-15", "E12-REQ-16"]
+invariants = ["INV-1"]
+after = [4, 6]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "Someone else installs it from the runbook, and the epic closes"
+description = "A person who is not the author follows the runbook on a clean cluster, adds a private Java repository, asks a question through an MCP client, rotates the token, recovers a failed load and runs the self-check. The author watches and does not help. Every point where they stop becomes a runbook or product fix."
+verify = "The record lists each step, the time it took and where the person stopped; a second attempt at the failed steps passes with no help; the self-check output they share holds only counts and timings; the leak search in the epic's Done when finds nothing."
+covers = ["E12-REQ-13", "E12-REQ-16"]
+invariants = ["INV-1", "INV-2", "INV-3"]
+after = [5, 7]
+hitl = true # a second person does the rehearsal
+risk = "medium"
+refine = true

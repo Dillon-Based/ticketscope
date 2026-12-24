@@ -96,3 +96,11 @@ after = [
   { epic = 5, needs = "the live URL and the recorded CloudNativePG drills; if epic 5 is cut, this edge is dropped, the README links the kind deployment through the tunnel, and this epic records the drills on kind" },
   { epic = 6, needs = "the authenticated Claude Desktop session to record; if epic 6 is cut, this edge is dropped and the clip is unauthenticated" },
 ]
+
+[[epic]]
+id = 12
+slug = "epic-code-handover"
+title = "Another team indexes its own private repositories without the author"
+description = "The service is handed to a team with dozens of large private repositories, mainly Java, that the author cannot see. They list their repositories in configuration, give a read-only token, and a scheduled job keeps each one indexed. Java files get method excerpts. A self-check prints counts and no source. It installs with code search only and nothing of the author's. A spike on public Java repositories comes first and settles search quality and size. Id 11 stays reserved for log queries."
+covers = ["R15"]
+after = [{ epic = 10, needs = "code search with the codebase named in its keys, hits and tools" }]

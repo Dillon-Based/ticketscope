@@ -78,20 +78,25 @@ def stub(tmp_path: Path) -> Iterator[str]:
         process.wait(timeout=10)
 
 
-@pytest.mark.criterion("ticketscope--e6-s4--AC-1")
-def test_the_mcp_verifier_accepts_a_token_the_running_chart_stub_mints(stub: str) -> None:
-    token = httpx2.get(f"{stub}/mint", timeout=5).json()["access_token"]
+def _verify(stub: str, token: str, audience: str = AUDIENCE) -> None:
+    """Check `token` as `mcp` would, with the keys the running stub publishes."""
 
-    async def verify(audience: str) -> None:
+    async def verify() -> None:
         config = mcp_auth.AuthConfig(issuer=stub, audience=audience)
         async with httpx2.AsyncClient(timeout=5) as http:
             await mcp_auth.TokenVerifier(config, mcp_auth.KeyCache(stub, http)).verify(token)
 
-    asyncio.run(verify(AUDIENCE))
+    asyncio.run(verify())
+
+
+@pytest.mark.criterion("ticketscope--e6-s4--AC-1")
+def test_the_mcp_verifier_accepts_a_token_the_running_chart_stub_mints(stub: str) -> None:
+    token = httpx2.get(f"{stub}/mint", timeout=5).json()["access_token"]
+    _verify(stub, token)
     claims = jwt.decode(token, options={"verify_signature": False})
     assert claims["iss"] == stub and claims["aud"] == AUDIENCE
     with pytest.raises(mcp_auth.InvalidTokenError, match=r"^bad_audience$"):
-        asyncio.run(verify("https://other.test/mcp"))
+        _verify(stub, token, "https://other.test/mcp")
 
 
 @pytest.mark.parametrize(
@@ -110,13 +115,8 @@ def test_a_minted_claim_override_is_refused_for_its_own_reason(
     response = httpx2.get(f"{stub}/mint", params={claim: value}, timeout=5)
     token = response.json()["access_token"]
 
-    async def verify() -> None:
-        config = mcp_auth.AuthConfig(issuer=stub, audience=AUDIENCE)
-        async with httpx2.AsyncClient(timeout=5) as http:
-            await mcp_auth.TokenVerifier(config, mcp_auth.KeyCache(stub, http)).verify(token)
-
     with pytest.raises(mcp_auth.InvalidTokenError, match=f"^{reason}$"):
-        asyncio.run(verify())
+        _verify(stub, token)
     claims = jwt.decode(token, options={"verify_signature": False})
     assert claims.get(claim) == (int(value) if value == "1" else value or None)
 

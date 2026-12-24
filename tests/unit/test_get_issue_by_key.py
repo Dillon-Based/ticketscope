@@ -18,6 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests import key_oracle as oracle
+from tests.mcp import in_process, protocol
 from tests.target import SNAPSHOT_DIR
 from ticketscope.apiclient import ApiClient, ApiError
 from ticketscope.contract.search import IssueResponse, SearchResponse
@@ -29,7 +30,6 @@ from ticketscope.mcp.server import build_app
 from ticketscope.settings import Settings
 
 HOST = "ticketscope.test"
-HEADERS = {"content-type": "application/json", "accept": "application/json, text/event-stream"}
 KNOWN = "MCL-9001"
 KNOWN_NUMBER = 900001
 PARITY = Path(__file__).resolve().parents[2] / "scripts" / "v1_parity.py"
@@ -185,22 +185,13 @@ def _tool_run(
         transport = _Spy(httpx2.MockTransport(api), paths)
     client = ApiClient("http://api", 5, transport=transport)
     app = build_app(Settings(mcp_allowed_hosts=HOST, api_base_url="http://api"), client)  # pyright: ignore[reportArgumentType]
-    rpc = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": "get_issue", "arguments": arguments},
-    }
+    call = protocol.tool_call("get_issue", arguments)
 
-    async def main() -> dict[str, Any]:
-        async with app.router.lifespan_context(app):
-            asgi_mcp = httpx2.ASGITransport(app=app)
-            async with httpx2.AsyncClient(transport=asgi_mcp, base_url=f"http://{HOST}") as http:
-                response = await http.post("/mcp", headers=HEADERS, json=rpc)
-        data = next(line for line in response.text.splitlines() if line.startswith("data: "))
-        return json.loads(data.removeprefix("data: "))["result"]
+    async def scenario(http: httpx2.AsyncClient) -> dict[str, Any]:
+        response = await http.post("/mcp", headers=protocol.MCP_HEADERS, json=call)
+        return protocol.result(response)
 
-    return asyncio.run(main())
+    return in_process.run(app, HOST, scenario)
 
 
 class _Spy(httpx2.AsyncBaseTransport):

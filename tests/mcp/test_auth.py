@@ -4,7 +4,6 @@ In process: the app on `ASGITransport`, the issuer and `/v1` on mock transports.
 """
 
 import asyncio
-import base64
 import json
 import logging
 import time
@@ -16,13 +15,10 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
-from opentelemetry import trace
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from tests.mcp.stub_issuer import AUDIENCE, ISSUER, StubIssuer
-from ticketscope import telemetry
+from tests.mcp import in_process, protocol
+from tests.mcp.stub_issuer import AUDIENCE, ISSUER, StubIssuer, unsigned_token
 from ticketscope.apiclient import ApiClient
 from ticketscope.mcp import auth as mcp_auth
 from ticketscope.mcp import main as mcp_main
@@ -31,10 +27,6 @@ from ticketscope.mcp.server import build_app
 from ticketscope.settings import Settings
 
 HOST = "mcp.stub.test"
-HEADERS = {
-    "content-type": "application/json",
-    "accept": "application/json, text/event-stream",
-}
 METADATA_URL = "https://mcp.stub.test/.well-known/oauth-protected-resource"
 SEARCH_BODY: dict[str, Any] = {
     "mode": "hybrid",
@@ -57,17 +49,8 @@ ISSUE_BODY: dict[str, Any] = {
 CONFIG = AuthConfig(issuer=ISSUER, audience=AUDIENCE)
 
 
-def _rpc(method: str, params: dict[str, Any]) -> dict[str, Any]:
-    return {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
-
-
-SEARCH_CALL = _rpc("tools/call", {"name": "search_similar_issues", "arguments": {"query": "q"}})
-ISSUE_CALL = _rpc("tools/call", {"name": "get_issue", "arguments": {"key": "MCL-6629"}})
-
-
-def _result(response: httpx2.Response) -> dict[str, Any]:
-    data = next(line for line in response.text.splitlines() if line.startswith("data: "))
-    return json.loads(data.removeprefix("data: "))["result"]
+SEARCH_CALL = protocol.tool_call("search_similar_issues", {"query": "q"})
+ISSUE_CALL = protocol.tool_call("get_issue", {"key": "MCL-6629"})
 
 
 API_CALLS: list[str] = []
@@ -89,26 +72,47 @@ def _run(
     client = ApiClient("http://api", 5, transport=httpx2.MockTransport(_fake_api))
     settings = Settings(mcp_allowed_hosts=HOST, api_base_url="http://api")  # pyright: ignore[reportArgumentType]
     app = build_app(settings, client, auth, key_client=issuer.client())
-
-    async def main() -> Any:
-        async with app.router.lifespan_context(app):
-            transport = httpx2.ASGITransport(app=app)
-            async with httpx2.AsyncClient(transport=transport, base_url=f"http://{HOST}") as http:
-                return await scenario(http)
-
-    return asyncio.run(main())
+    return in_process.run(app, HOST, scenario)
 
 
-def _bearer(token: str) -> dict[str, str]:
-    return {**HEADERS, "authorization": f"Bearer {token}"}
+def _bearer(token: str) -> str:
+    return f"Bearer {token}"
+
+
+async def _post(
+    http: httpx2.AsyncClient,
+    authorization: str | None = None,
+    call: dict[str, Any] = SEARCH_CALL,
+) -> httpx2.Response:
+    """One tool call, with this `Authorization` header or none."""
+    headers = dict(protocol.MCP_HEADERS)
+    if authorization is not None:
+        headers["authorization"] = authorization
+    return await http.post("/mcp", headers=headers, json=call)
+
+
+def _post_once(
+    issuer: StubIssuer, authorization: str | None = None, auth: AuthConfig | None = CONFIG
+) -> httpx2.Response:
+    """`_post` as the only request to a fresh app."""
+
+    async def scenario(http: httpx2.AsyncClient) -> httpx2.Response:
+        return await _post(http, authorization)
+
+    return _run(scenario, issuer, auth)
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The key cache's clock, stopped at 0; a test moves it by setting `clock[0]`."""
+    now = [0.0]
+    monkeypatch.setattr(mcp_auth, "_now", lambda: now[0])
+    return now
 
 
 @pytest.mark.criterion("ticketscope--e6-s2--AC-1")
 def test_a_call_without_a_token_is_401_naming_the_metadata_url() -> None:
-    async def scenario(http: httpx2.AsyncClient) -> httpx2.Response:
-        return await http.post("/mcp", headers=HEADERS, json=SEARCH_CALL)
-
-    response = _run(scenario, StubIssuer())
+    response = _post_once(StubIssuer())
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == f'Bearer resource_metadata="{METADATA_URL}"'
     assert "error=" not in response.headers["www-authenticate"]
@@ -117,12 +121,7 @@ def test_a_call_without_a_token_is_401_naming_the_metadata_url() -> None:
 @pytest.mark.criterion("ticketscope--e6-s2--AC-1", "ticketscope--e6-s3--AC-1")
 @pytest.mark.parametrize("header", ["Bearer abc", "Bearer", "Bearer a b"])
 def test_a_malformed_bearer_header_is_401_invalid_token(header: str) -> None:
-    async def scenario(http: httpx2.AsyncClient) -> httpx2.Response:
-        return await http.post(
-            "/mcp", headers={**HEADERS, "authorization": header}, json=SEARCH_CALL
-        )
-
-    response = _run(scenario, StubIssuer())
+    response = _post_once(StubIssuer(), header)
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == (
         f'Bearer resource_metadata="{METADATA_URL}", error="invalid_token"'
@@ -134,24 +133,11 @@ def test_a_malformed_bearer_header_is_401_invalid_token(header: str) -> None:
 @pytest.mark.criterion("ticketscope--e6-s3--AC-1")
 @pytest.mark.parametrize("header", ["Basic x", "abc"])
 def test_a_non_bearer_header_gets_a_bare_challenge(header: str) -> None:
-    async def scenario(http: httpx2.AsyncClient) -> httpx2.Response:
-        return await http.post(
-            "/mcp", headers={**HEADERS, "authorization": header}, json=SEARCH_CALL
-        )
-
-    response = _run(scenario, StubIssuer())
+    response = _post_once(StubIssuer(), header)
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == f'Bearer resource_metadata="{METADATA_URL}"'
     assert response.content == b""
     assert API_CALLS == []
-
-
-def _unsigned(kid: str) -> str:
-    def part(value: dict[str, Any]) -> str:
-        return base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=").decode()
-
-    header = part({"alg": "none", "typ": "JWT", "kid": kid})
-    return f"{header}.{part({'iss': ISSUER, 'aud': AUDIENCE, 'exp': 4102444800})}."
 
 
 def _bad_tokens(issuer: StubIssuer) -> dict[str, str]:
@@ -165,7 +151,9 @@ def _bad_tokens(issuer: StubIssuer) -> dict[str, str]:
         "no_iss": issuer.mint(iss=None),
         "no_aud": issuer.mint(aud=None),
         "wrong_key": issuer.mint(key=other_key),
-        "alg_none": _unsigned(issuer.current_kid),
+        "alg_none": unsigned_token(
+            {"iss": ISSUER, "aud": AUDIENCE, "exp": 4102444800}, issuer.current_kid
+        ),
         "hs256": jwt.encode(
             {"iss": ISSUER, "aud": AUDIENCE, "exp": 4102444800},
             "x" * 64,
@@ -186,8 +174,7 @@ def test_every_kind_of_bad_token_is_401_without_a_reason() -> None:
 
     async def scenario(http: httpx2.AsyncClient) -> dict[str, httpx2.Response]:
         return {
-            name: await http.post("/mcp", headers=_bearer(token), json=SEARCH_CALL)
-            for name, token in _bad_tokens(issuer).items()
+            name: await _post(http, _bearer(token)) for name, token in _bad_tokens(issuer).items()
         }
 
     for name, response in _run(scenario, issuer).items():
@@ -204,11 +191,8 @@ def test_the_refusal_is_logged_as_a_reason_code_never_the_token(
     issuer = StubIssuer()
     token = issuer.mint(exp=1)
 
-    async def scenario(http: httpx2.AsyncClient) -> None:
-        await http.post("/mcp", headers=_bearer(token), json=SEARCH_CALL)
-
     with caplog.at_level("INFO", logger="ticketscope.mcp.auth"):
-        _run(scenario, issuer)
+        _post_once(issuer, _bearer(token))
     assert "reason=expired" in caplog.text
     assert token not in caplog.text
 
@@ -217,21 +201,12 @@ def test_the_refusal_is_logged_as_a_reason_code_never_the_token(
 def test_a_valid_token_gets_the_same_bodies_as_auth_off() -> None:
     issuer = StubIssuer()
 
-    async def with_token(http: httpx2.AsyncClient) -> list[dict[str, Any]]:
-        headers = _bearer(issuer.mint())
-        return [
-            _result(await http.post("/mcp", headers=headers, json=call))
-            for call in (SEARCH_CALL, ISSUE_CALL)
-        ]
+    async def bodies(http: httpx2.AsyncClient, authorization: str | None) -> list[dict[str, Any]]:
+        calls = (SEARCH_CALL, ISSUE_CALL)
+        return [protocol.result(await _post(http, authorization, call)) for call in calls]
 
-    async def without(http: httpx2.AsyncClient) -> list[dict[str, Any]]:
-        return [
-            _result(await http.post("/mcp", headers=HEADERS, json=call))
-            for call in (SEARCH_CALL, ISSUE_CALL)
-        ]
-
-    on = _run(with_token, issuer)
-    off = _run(without, issuer, auth=None)
+    on = _run(lambda http: bodies(http, _bearer(issuer.mint())), issuer)
+    off = _run(lambda http: bodies(http, None), issuer, auth=None)
     assert on == off
     assert on[0]["structuredContent"] == SEARCH_BODY
     assert on[1]["structuredContent"]["issue"]["key"] == "MCL-6629"
@@ -240,12 +215,8 @@ def test_a_valid_token_gets_the_same_bodies_as_auth_off() -> None:
 @pytest.mark.criterion("ticketscope--e6-s2--AC-2")
 def test_an_audience_list_containing_the_resource_is_accepted() -> None:
     issuer = StubIssuer()
-
-    async def scenario(http: httpx2.AsyncClient) -> httpx2.Response:
-        token = issuer.mint(aud=["https://other.test", AUDIENCE])
-        return await http.post("/mcp", headers=_bearer(token), json=SEARCH_CALL)
-
-    assert _run(scenario, issuer).status_code == 200
+    token = issuer.mint(aud=["https://other.test", AUDIENCE])
+    assert _post_once(issuer, _bearer(token)).status_code == 200
 
 
 @pytest.mark.criterion("ticketscope--e6-s2--AC-3")
@@ -284,7 +255,7 @@ def test_healthz_stays_open() -> None:
 def test_auth_off_serves_no_metadata_and_asks_for_no_token() -> None:
     async def scenario(http: httpx2.AsyncClient) -> tuple[int, int]:
         metadata = await http.get("/.well-known/oauth-protected-resource")
-        call = await http.post("/mcp", headers=HEADERS, json=SEARCH_CALL)
+        call = await _post(http)
         return metadata.status_code, call.status_code
 
     issuer = StubIssuer()
@@ -292,18 +263,14 @@ def test_auth_off_serves_no_metadata_and_asks_for_no_token() -> None:
     assert issuer.requests == []
 
 
-def test_a_key_issued_after_the_cache_fill_is_found_by_one_refetch(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_key_issued_after_the_cache_fill_is_found_by_one_refetch(clock: list[float]) -> None:
     issuer = StubIssuer()
-    clock = [0.0]
-    monkeypatch.setattr(mcp_auth, "_now", lambda: clock[0])
 
     async def scenario(http: httpx2.AsyncClient) -> list[int]:
-        first = await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
+        first = await _post(http, _bearer(issuer.mint()))
         issuer.rotate()
         clock[0] += mcp_auth.MIN_REFETCH_SECONDS + 1
-        second = await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
+        second = await _post(http, _bearer(issuer.mint()))
         return [first.status_code, second.status_code]
 
     assert _run(scenario, issuer) == [200, 200]
@@ -315,9 +282,9 @@ def test_a_key_rotated_in_right_after_a_fill_is_admitted_by_one_refetch() -> Non
     issuer = StubIssuer()
 
     async def scenario(http: httpx2.AsyncClient) -> list[int]:
-        first = await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
+        first = await _post(http, _bearer(issuer.mint()))
         issuer.rotate()
-        second = await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
+        second = await _post(http, _bearer(issuer.mint()))
         return [first.status_code, second.status_code]
 
     assert _run(scenario, issuer) == [200, 200]
@@ -325,15 +292,13 @@ def test_a_key_rotated_in_right_after_a_fill_is_admitted_by_one_refetch() -> Non
 
 
 @pytest.mark.criterion("ticketscope--e6-s3--AC-2")
-def test_unknown_kids_refetch_at_most_once_per_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unknown_kids_refetch_at_most_once_per_interval(clock: list[float]) -> None:
     issuer = StubIssuer()
-    clock = [0.0]
-    monkeypatch.setattr(mcp_auth, "_now", lambda: clock[0])
 
     async def scenario(http: httpx2.AsyncClient) -> list[int]:
         async def call() -> int:
             stranger = StubIssuer()  # a new `kid` and key each time
-            response = await http.post("/mcp", headers=_bearer(stranger.mint()), json=SEARCH_CALL)
+            response = await _post(http, _bearer(stranger.mint()))
             return response.status_code
 
         codes = [await call() for _ in range(5)]
@@ -347,21 +312,19 @@ def test_unknown_kids_refetch_at_most_once_per_interval(monkeypatch: pytest.Monk
 
 
 @pytest.mark.criterion("ticketscope--e6-s3--AC-2")
-def test_a_failed_fetch_consumes_the_refetch_window(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_failed_fetch_consumes_the_refetch_window(clock: list[float]) -> None:
     issuer = StubIssuer()
     issuer.down = True
-    clock = [0.0]
-    monkeypatch.setattr(mcp_auth, "_now", lambda: clock[0])
 
     async def scenario(http: httpx2.AsyncClient) -> list[int]:
         codes = []
         for _ in range(3):
-            response = await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
+            response = await _post(http, _bearer(issuer.mint()))
             codes.append(response.status_code)
         assert len(issuer.requests) == 1
         clock[0] += mcp_auth.MIN_REFETCH_SECONDS + 1
         issuer.down = False
-        response = await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
+        response = await _post(http, _bearer(issuer.mint()))
         codes.append(response.status_code)
         return codes
 
@@ -373,21 +336,19 @@ def test_keys_are_cached_across_requests() -> None:
 
     async def scenario(http: httpx2.AsyncClient) -> None:
         for _ in range(4):
-            await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
+            await _post(http, _bearer(issuer.mint()))
 
     _run(scenario, issuer)
     assert issuer.jwks_fetches == 1
 
 
-def test_keys_expire_after_their_lifetime(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_keys_expire_after_their_lifetime(clock: list[float]) -> None:
     issuer = StubIssuer()
-    clock = [0.0]
-    monkeypatch.setattr(mcp_auth, "_now", lambda: clock[0])
 
     async def scenario(http: httpx2.AsyncClient) -> None:
-        await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
+        await _post(http, _bearer(issuer.mint()))
         clock[0] += mcp_auth.KEY_LIFETIME_SECONDS + 1
-        await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
+        await _post(http, _bearer(issuer.mint()))
 
     _run(scenario, issuer)
     assert issuer.jwks_fetches == 2
@@ -395,21 +356,17 @@ def test_keys_expire_after_their_lifetime(monkeypatch: pytest.MonkeyPatch) -> No
 
 @pytest.mark.criterion("ticketscope--e6-s3--AC-2")
 def test_a_key_rotated_in_right_after_an_expired_cache_refill_is_admitted(
-    monkeypatch: pytest.MonkeyPatch,
+    clock: list[float],
 ) -> None:
     issuer = StubIssuer()
-    clock = [0.0]
-    monkeypatch.setattr(mcp_auth, "_now", lambda: clock[0])
 
     async def scenario(http: httpx2.AsyncClient) -> list[int]:
-        codes = [
-            (await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)).status_code
-        ]
+        codes = [(await _post(http, _bearer(issuer.mint()))).status_code]
         clock[0] += mcp_auth.KEY_LIFETIME_SECONDS + 1
-        old = await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
+        old = await _post(http, _bearer(issuer.mint()))
         assert issuer.jwks_fetches == 2  # the refill
         issuer.rotate()
-        new = await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
+        new = await _post(http, _bearer(issuer.mint()))
         return [*codes, old.status_code, new.status_code]
 
     assert _run(scenario, issuer) == [200, 200, 200]
@@ -420,11 +377,7 @@ def test_a_key_rotated_in_right_after_an_expired_cache_refill_is_admitted(
 def test_an_unreachable_issuer_with_no_cached_keys_is_503_without_a_challenge() -> None:
     issuer = StubIssuer()
     issuer.down = True
-
-    async def scenario(http: httpx2.AsyncClient) -> httpx2.Response:
-        return await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
-
-    response = _run(scenario, issuer)
+    response = _post_once(issuer, _bearer(issuer.mint()))
     assert response.status_code == 503
     assert "www-authenticate" not in response.headers
 
@@ -435,8 +388,8 @@ def test_an_unreachable_issuer_refuses_both_calls_and_healthz_stays_up() -> None
     issuer.down = True
 
     async def scenario(http: httpx2.AsyncClient) -> list[int]:
-        tokenless = await http.post("/mcp", headers=HEADERS, json=SEARCH_CALL)
-        with_token = await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
+        tokenless = await _post(http)
+        with_token = await _post(http, _bearer(issuer.mint()))
         before = len(issuer.requests)
         health = await http.get("/healthz")
         assert len(issuer.requests) == before
@@ -446,20 +399,16 @@ def test_an_unreachable_issuer_refuses_both_calls_and_healthz_stays_up() -> None
     assert API_CALLS == []
 
 
-def test_cached_keys_still_serve_when_the_issuer_goes_down(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_cached_keys_still_serve_when_the_issuer_goes_down(clock: list[float]) -> None:
     issuer = StubIssuer()
-    clock = [0.0]
-    monkeypatch.setattr(mcp_auth, "_now", lambda: clock[0])
     token = issuer.mint()
 
     async def scenario(http: httpx2.AsyncClient) -> list[int]:
-        first = await http.post("/mcp", headers=_bearer(token), json=SEARCH_CALL)
+        first = await _post(http, _bearer(token))
         issuer.down = True
         clock[0] += mcp_auth.KEY_LIFETIME_SECONDS + 1
         before = len(issuer.requests)
-        second = await http.post("/mcp", headers=_bearer(token), json=SEARCH_CALL)
+        second = await _post(http, _bearer(token))
         assert len(issuer.requests) > before  # the refetch was tried, and failed
         return [first.status_code, second.status_code]
 
@@ -471,8 +420,8 @@ def test_two_authorization_headers_are_400_invalid_request() -> None:
     issuer = StubIssuer()
 
     async def scenario(http: httpx2.AsyncClient) -> httpx2.Response:
-        headers = [(k, v) for k, v in HEADERS.items()]
-        headers += [("authorization", f"Bearer {issuer.mint()}")] * 2
+        headers = [(k, v) for k, v in protocol.MCP_HEADERS.items()]
+        headers += [("authorization", _bearer(issuer.mint()))] * 2
         return await http.post("/mcp", headers=headers, json=SEARCH_CALL)
 
     response = _run(scenario, issuer)
@@ -500,38 +449,20 @@ def test_a_discovery_document_that_does_not_match_the_issuer_is_503(
 ) -> None:
     issuer = StubIssuer()
     issuer.discovery = document
-
-    async def scenario(http: httpx2.AsyncClient) -> int:
-        return (
-            await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
-        ).status_code
-
-    assert _run(scenario, issuer) == 503
+    assert _post_once(issuer, _bearer(issuer.mint())).status_code == 503
     assert issuer.jwks_fetches == 0
 
 
 def test_a_trailing_slash_on_the_discovery_issuer_is_ignored() -> None:
     issuer = StubIssuer()
     issuer.discovery = _discovery(issuer=ISSUER + "/")
-
-    async def scenario(http: httpx2.AsyncClient) -> int:
-        return (
-            await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
-        ).status_code
-
-    assert _run(scenario, issuer) == 200
+    assert _post_once(issuer, _bearer(issuer.mint())).status_code == 200
 
 
 def test_an_http_jwks_uri_is_allowed_under_an_http_issuer() -> None:
     issuer = StubIssuer(issuer="http://auth.stub.test")
     config = AuthConfig(issuer=issuer.issuer, audience=AUDIENCE)
-
-    async def scenario(http: httpx2.AsyncClient) -> int:
-        return (
-            await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
-        ).status_code
-
-    assert _run(scenario, issuer, auth=config) == 200
+    assert _post_once(issuer, _bearer(issuer.mint()), auth=config).status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -548,13 +479,7 @@ def test_a_bad_jwks_entry_is_skipped_and_the_good_key_still_verifies(
 ) -> None:
     issuer = StubIssuer()
     issuer.extra_entries = [entry]
-
-    async def scenario(http: httpx2.AsyncClient) -> int:
-        return (
-            await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
-        ).status_code
-
-    assert _run(scenario, issuer) == 200
+    assert _post_once(issuer, _bearer(issuer.mint())).status_code == 200
 
 
 def test_a_key_for_encryption_is_skipped() -> None:
@@ -564,9 +489,9 @@ def test_a_key_for_encryption_is_skipped() -> None:
     issuer.extra_entries = [{**jwk, "kid": "enc", "use": "enc"}]
 
     async def scenario(http: httpx2.AsyncClient) -> list[int]:
-        sig = await http.post("/mcp", headers=_bearer(issuer.mint()), json=SEARCH_CALL)
+        sig = await _post(http, _bearer(issuer.mint()))
         token = issuer.mint(kid="enc", key=enc_key)
-        enc = await http.post("/mcp", headers=_bearer(token), json=SEARCH_CALL)
+        enc = await _post(http, _bearer(token))
         return [sig.status_code, enc.status_code]
 
     assert _run(scenario, issuer) == [200, 401]
@@ -576,25 +501,14 @@ def test_a_jwks_with_no_usable_key_is_503() -> None:
     issuer = StubIssuer()
     issuer._keys.clear()
     issuer.extra_entries = [{"kty": "RSA", "kid": "bad", "use": "sig", "n": "!!", "e": "AQAB"}]
-
-    async def scenario(http: httpx2.AsyncClient) -> int:
-        token = issuer.mint(kid="bad", key=rsa.generate_private_key(65537, 2048))
-        return (await http.post("/mcp", headers=_bearer(token), json=SEARCH_CALL)).status_code
-
-    assert _run(scenario, issuer) == 503
+    token = issuer.mint(kid="bad", key=rsa.generate_private_key(65537, 2048))
+    assert _post_once(issuer, _bearer(token)).status_code == 503
 
 
 @pytest.fixture(scope="module")
 def exporter() -> Iterator[InMemorySpanExporter]:
-    memory = InMemorySpanExporter()
-    provider = trace.get_tracer_provider()
-    if not isinstance(provider, TracerProvider):
-        provider = telemetry.tracer_provider(telemetry.SERVICE_MCP, "")
-        trace.set_tracer_provider(provider)
-    processor = SimpleSpanProcessor(memory)
-    provider.add_span_processor(processor)  # pyright: ignore[reportAttributeAccessIssue]
-    yield memory
-    processor.shutdown()
+    with in_process.span_exporter() as memory:
+        yield memory
 
 
 @pytest.mark.criterion("ticketscope--e6-s3--AC-4")
@@ -607,8 +521,8 @@ def test_logs_and_spans_never_carry_a_token_header_or_key(
     exporter.clear()
 
     async def scenario(http: httpx2.AsyncClient) -> list[int]:
-        refused = await http.post("/mcp", headers=_bearer(bad), json=SEARCH_CALL)
-        admitted = await http.post("/mcp", headers=_bearer(good), json=SEARCH_CALL)
+        refused = await _post(http, _bearer(bad))
+        admitted = await _post(http, _bearer(good))
         return [refused.status_code, admitted.status_code]
 
     with caplog.at_level(logging.DEBUG):
@@ -629,20 +543,12 @@ def test_logs_and_spans_never_carry_a_token_header_or_key(
 
 def test_a_lowercase_bearer_scheme_is_accepted() -> None:
     issuer = StubIssuer()
-
-    async def scenario(http: httpx2.AsyncClient) -> httpx2.Response:
-        headers = {**HEADERS, "authorization": f"bearer {issuer.mint()}"}
-        return await http.post("/mcp", headers=headers, json=SEARCH_CALL)
-
-    assert _run(scenario, issuer).status_code == 200
+    assert _post_once(issuer, f"bearer {issuer.mint()}").status_code == 200
 
 
 def test_the_no_token_refusal_is_logged_as_no_token(caplog: pytest.LogCaptureFixture) -> None:
-    async def scenario(http: httpx2.AsyncClient) -> None:
-        await http.post("/mcp", headers=HEADERS, json=SEARCH_CALL)
-
     with caplog.at_level("INFO", logger="ticketscope.mcp.auth"):
-        _run(scenario, StubIssuer())
+        _post_once(StubIssuer())
     assert "reason=no_token" in caplog.text
     assert "Bearer" not in caplog.text
 
@@ -725,19 +631,11 @@ def test_a_token_whose_iat_is_ahead_of_the_pod_clock_is_accepted() -> None:
     # The issuer's clock runs ahead of the pod's; `exp` alone bounds the token.
     issuer = StubIssuer()
     token = issuer.mint(iat=int(time.time()) + 5)
-
-    async def scenario(http: httpx2.AsyncClient) -> int:
-        return (await http.post("/mcp", headers=_bearer(token), json=SEARCH_CALL)).status_code
-
-    assert _run(scenario, issuer) == 200
+    assert _post_once(issuer, _bearer(token)).status_code == 200
 
 
-def test_a_cached_kid_does_not_wait_behind_a_stalled_refetch(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_cached_kid_does_not_wait_behind_a_stalled_refetch(clock: list[float]) -> None:
     issuer = StubIssuer()
-    clock = [0.0]
-    monkeypatch.setattr(mcp_auth, "_now", lambda: clock[0])
     stall = asyncio.Event()
 
     async def handle(request: httpx2.Request) -> httpx2.Response:
@@ -788,13 +686,9 @@ def test_build_app_with_auth_needs_a_key_client() -> None:
         build_app(settings, client, CONFIG)
 
 
-def _cached_then_failing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> tuple[StubIssuer, list[float], str]:
-    issuer = StubIssuer()
-    clock = [0.0]
-    monkeypatch.setattr(mcp_auth, "_now", lambda: clock[0])
-    return issuer, clock, issuer.mint(exp=int(time.time()) + 100_000)
+def _outliving_the_cache(issuer: StubIssuer) -> str:
+    """A token still valid after the cached keys are not."""
+    return issuer.mint(exp=int(time.time()) + 100_000)
 
 
 @pytest.mark.criterion("ticketscope--e6-s3--AC-6")
@@ -811,12 +705,14 @@ def _cached_then_failing(
 )
 def test_a_cached_key_serves_a_failing_issuer_only_within_the_stale_grace(
     monkeypatch: pytest.MonkeyPatch,
+    clock: list[float],
     fill_delay: float,
     refresh_start: float,
     refresh_delay: float,
     expected: int,
 ) -> None:
-    issuer, clock, token = _cached_then_failing(monkeypatch)
+    issuer = StubIssuer()
+    token = _outliving_the_cache(issuer)
     handle = issuer.handle
 
     def delayed_issuer(request: httpx2.Request) -> httpx2.Response:
@@ -829,12 +725,12 @@ def test_a_cached_key_serves_a_failing_issuer_only_within_the_stale_grace(
     monkeypatch.setattr(issuer, "handle", delayed_issuer)
 
     async def scenario(http: httpx2.AsyncClient) -> list[int]:
-        codes = [(await http.post("/mcp", headers=_bearer(token), json=SEARCH_CALL)).status_code]
+        codes = [(await _post(http, _bearer(token))).status_code]
         issuer.down = True
         clock[0] = refresh_start
         # the failing refresh, then again inside its cooldown
         for _ in range(2):
-            response = await http.post("/mcp", headers=_bearer(token), json=SEARCH_CALL)
+            response = await _post(http, _bearer(token))
             codes.append(response.status_code)
         return codes
 
@@ -844,15 +740,14 @@ def test_a_cached_key_serves_a_failing_issuer_only_within_the_stale_grace(
 
 
 @pytest.mark.criterion("ticketscope--e6-s3--AC-6")
-def test_an_uncached_kid_is_401_again_once_the_issuer_recovers(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    issuer, clock, token = _cached_then_failing(monkeypatch)
+def test_an_uncached_kid_is_401_again_once_the_issuer_recovers(clock: list[float]) -> None:
+    issuer = StubIssuer()
+    token = _outliving_the_cache(issuer)
     stranger = StubIssuer()
 
     async def scenario(http: httpx2.AsyncClient) -> list[int]:
         async def call(bearer: str) -> int:
-            return (await http.post("/mcp", headers=_bearer(bearer), json=SEARCH_CALL)).status_code
+            return (await _post(http, _bearer(bearer))).status_code
 
         codes = [await call(token)]
         issuer.down = True
@@ -870,11 +765,9 @@ def test_an_uncached_kid_is_401_again_once_the_issuer_recovers(
 @pytest.mark.criterion("ticketscope--e6-s3--AC-6")
 @pytest.mark.parametrize(("elapsed", "expected"), [(700.0, 200), (901.0, 503)])
 def test_a_cached_key_while_a_refresh_is_in_flight_is_bounded_by_the_grace(
-    monkeypatch: pytest.MonkeyPatch, elapsed: float, expected: int
+    clock: list[float], elapsed: float, expected: int
 ) -> None:
     issuer = StubIssuer()
-    clock = [0.0]
-    monkeypatch.setattr(mcp_auth, "_now", lambda: clock[0])
     stall = asyncio.Event()
 
     async def handle(request: httpx2.Request) -> httpx2.Response:
@@ -903,19 +796,18 @@ def test_a_cached_key_while_a_refresh_is_in_flight_is_bounded_by_the_grace(
 
 
 @pytest.mark.criterion("ticketscope--e6-s3--AC-6")
-def test_an_uncached_kid_after_a_failed_refresh_is_503_not_401(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    issuer, clock, token = _cached_then_failing(monkeypatch)
+def test_an_uncached_kid_after_a_failed_refresh_is_503_not_401(clock: list[float]) -> None:
+    issuer = StubIssuer()
+    token = _outliving_the_cache(issuer)
     stranger = StubIssuer()
 
     async def scenario(http: httpx2.AsyncClient) -> list[int]:
-        await http.post("/mcp", headers=_bearer(token), json=SEARCH_CALL)
+        await _post(http, _bearer(token))
         issuer.down = True
         clock[0] += mcp_auth.KEY_LIFETIME_SECONDS + 1
         codes = []
         for _ in range(2):  # the failing fetch, then the cooldown
-            response = await http.post("/mcp", headers=_bearer(stranger.mint()), json=SEARCH_CALL)
+            response = await _post(http, _bearer(stranger.mint()))
             codes.append(response.status_code)
         return codes
 
@@ -924,18 +816,18 @@ def test_an_uncached_kid_after_a_failed_refresh_is_503_not_401(
 
 
 @pytest.mark.criterion("ticketscope--e6-s3--AC-6")
-def test_an_uncached_kid_in_the_cooldown_of_a_fresh_cache_is_503(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    issuer, _clock, token = _cached_then_failing(monkeypatch)
+@pytest.mark.usefixtures("clock")
+def test_an_uncached_kid_in_the_cooldown_of_a_fresh_cache_is_503() -> None:
+    issuer = StubIssuer()
+    token = _outliving_the_cache(issuer)
     stranger = StubIssuer()
 
     async def scenario(http: httpx2.AsyncClient) -> list[int]:
-        await http.post("/mcp", headers=_bearer(token), json=SEARCH_CALL)
+        await _post(http, _bearer(token))
         issuer.down = True
         codes = []
         for _ in range(2):
-            response = await http.post("/mcp", headers=_bearer(stranger.mint()), json=SEARCH_CALL)
+            response = await _post(http, _bearer(stranger.mint()))
             codes.append(response.status_code)
         return codes
 
@@ -1000,9 +892,9 @@ def test_a_private_jwks_entry_is_skipped() -> None:
 
     async def scenario(http: httpx2.AsyncClient) -> list[int]:
         good_token = issuer.mint(kid="pub", key=signing_key)
-        good = await http.post("/mcp", headers=_bearer(good_token), json=SEARCH_CALL)
+        good = await _post(http, _bearer(good_token))
         token = issuer.mint(kid="priv", key=private)
-        priv = await http.post("/mcp", headers=_bearer(token), json=SEARCH_CALL)
+        priv = await _post(http, _bearer(token))
         return [good.status_code, priv.status_code]
 
     assert _run(scenario, issuer) == [200, 401]
@@ -1014,20 +906,11 @@ def test_a_key_without_use_is_accepted() -> None:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     jwk = json.loads(RSAAlgorithm.to_jwk(key.public_key()))
     issuer.extra_entries = [{"kty": "RSA", "kid": "bad"}, {**jwk, "kid": "nouse"}]
-
-    async def scenario(http: httpx2.AsyncClient) -> int:
-        token = issuer.mint(kid="nouse", key=key)
-        return (await http.post("/mcp", headers=_bearer(token), json=SEARCH_CALL)).status_code
-
-    assert _run(scenario, issuer) == 200
+    token = issuer.mint(kid="nouse", key=key)
+    assert _post_once(issuer, _bearer(token)).status_code == 200
 
 
 @pytest.mark.criterion("ticketscope--e6-s2--AC-2")
 def test_extra_spaces_after_the_bearer_scheme_are_accepted() -> None:
     issuer = StubIssuer()
-
-    async def scenario(http: httpx2.AsyncClient) -> int:
-        headers = {**HEADERS, "authorization": f"Bearer   {issuer.mint()}"}
-        return (await http.post("/mcp", headers=headers, json=SEARCH_CALL)).status_code
-
-    assert _run(scenario, issuer) == 200
+    assert _post_once(issuer, f"Bearer   {issuer.mint()}").status_code == 200

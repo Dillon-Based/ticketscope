@@ -9,9 +9,6 @@ itself is checked in both runs by `test_auth_state.py`. The refusal reasons are 
 caller sees one answer for all of them.
 """
 
-import base64
-import json
-import os
 from collections.abc import Callable
 from typing import Any
 
@@ -21,18 +18,16 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from tests.kind import bearer, gateway, mcp_auth_headers, mcp_auth_on, mint_token
+from tests.mcp import cluster, protocol
+from tests.mcp.stub_issuer import unsigned_token
 
 pytestmark = [
     pytest.mark.kind,
     pytest.mark.skipif(not mcp_auth_on(), reason="TICKETSCOPE_MCP_AUTH is not 1"),
 ]
 
-NAMESPACE = os.environ.get("TICKETSCOPE_NAMESPACE", "ticketscope")
-ISSUER = f"http://ticketscope-stub-issuer.{NAMESPACE}.svc"
-# The stand-in in kind values; locally, the host kind-up.sh was given as TUNNEL_HOSTNAME.
-TUNNEL_HOST = os.environ.get("TICKETSCOPE_TUNNEL_HOST", "tunnel.ticketscope.test")
+ISSUER = f"http://ticketscope-stub-issuer.{cluster.NAMESPACE}.svc"
 METADATA_PATH = "/.well-known/oauth-protected-resource"
-MCP_HEADERS = {"content-type": "application/json", "accept": "application/json, text/event-stream"}
 QUERY = "game crashes when I open the launcher"
 FAR_FUTURE = 4102444800
 
@@ -40,7 +35,7 @@ on_both_hosts = pytest.mark.parametrize("tunnel", [False, True], ids=["public", 
 
 
 def _host(tunnel: bool) -> str:
-    return TUNNEL_HOST if tunnel else gateway()[1]
+    return cluster.TUNNEL_HOST if tunnel else gateway()[1]
 
 
 def _get(path: str, *, tunnel: bool = False) -> httpx2.Response:
@@ -48,25 +43,8 @@ def _get(path: str, *, tunnel: bool = False) -> httpx2.Response:
     return httpx2.get(f"{url}{path}", headers={"Host": _host(tunnel)}, timeout=30)
 
 
-def _post(
-    path: str,
-    body: dict[str, Any],
-    *,
-    tunnel: bool = False,
-    headers: dict[str, str] | None = None,
-) -> httpx2.Response:
-    url, _ = gateway()
-    sent = {"Host": _host(tunnel), **MCP_HEADERS, **(headers or {})}
-    return httpx2.post(f"{url}{path}", headers=sent, json=body, timeout=30)
-
-
-def _tool_call(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    params = {"name": tool, "arguments": arguments}
-    return {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
-
-
 SEARCH_ARGUMENTS = {"query": QUERY, "mode": "keyword"}
-SEARCH_CALL = _tool_call("search_similar_issues", SEARCH_ARGUMENTS)
+SEARCH_CALL = protocol.tool_call("search_similar_issues", SEARCH_ARGUMENTS)
 
 
 def _audience() -> str:
@@ -81,7 +59,7 @@ def _challenge() -> str:
 @pytest.mark.criterion("ticketscope--e6-s5--AC-1")
 @on_both_hosts
 def test_a_call_without_a_token_is_401_naming_the_metadata_url(tunnel: bool) -> None:
-    response = _post("/mcp", SEARCH_CALL, tunnel=tunnel)
+    response = cluster.post("/mcp", SEARCH_CALL, host=_host(tunnel))
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == _challenge()
 
@@ -99,14 +77,6 @@ def _signed_by_a_stranger(kid: str) -> str:
     return jwt.encode(_good_claims(), key, "RS256", {"kid": kid})
 
 
-def _unsigned() -> str:
-    def part(value: dict[str, Any]) -> str:
-        return base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=").decode()
-
-    header = {"alg": "none", "typ": "JWT", "kid": _published_kid()}
-    return f"{part(header)}.{part(_good_claims())}."
-
-
 # Built inside the test, so no token is a test argument, which pytest prints on a failure.
 BAD_TOKENS: dict[str, Callable[[], str]] = {
     "malformed": lambda: "abc",
@@ -115,7 +85,7 @@ BAD_TOKENS: dict[str, Callable[[], str]] = {
     "expired": lambda: mint_token(exp="1"),
     "wrong-issuer": lambda: mint_token(iss="https://evil.test"),
     "wrong-audience": lambda: mint_token(aud=f"{_audience()}/other"),
-    "alg-none": _unsigned,
+    "alg-none": lambda: unsigned_token(_good_claims(), _published_kid()),
     "no-exp": lambda: mint_token(exp=""),
 }
 
@@ -123,7 +93,7 @@ BAD_TOKENS: dict[str, Callable[[], str]] = {
 @pytest.mark.criterion("ticketscope--e6-s5--AC-1")
 @pytest.mark.parametrize("case", BAD_TOKENS)
 def test_a_bad_token_is_401_invalid_token_with_an_empty_body(case: str) -> None:
-    response = _post("/mcp", SEARCH_CALL, headers=bearer(BAD_TOKENS[case]()))
+    response = cluster.post("/mcp", SEARCH_CALL, headers=bearer(BAD_TOKENS[case]()))
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == f'{_challenge()}, error="invalid_token"'
     assert response.content == b""
@@ -144,7 +114,7 @@ def test_the_metadata_is_served_without_a_token(tunnel: bool) -> None:
 @pytest.mark.parametrize("path", ["/mcp/", "/mcp/x"])
 def test_paths_under_mcp_need_a_token(path: str, tunnel: bool) -> None:
     assert _get(path, tunnel=tunnel).status_code == 401
-    assert _post(path, SEARCH_CALL, tunnel=tunnel).status_code == 401
+    assert cluster.post(path, SEARCH_CALL, host=_host(tunnel)).status_code == 401
 
 
 @pytest.mark.criterion("ticketscope--e6-s5--AC-2")
@@ -166,17 +136,16 @@ def test_no_other_path_is_routed(path: str, tunnel: bool) -> None:
 
 
 def _call_with_a_token(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    response = _post("/mcp", _tool_call(tool, arguments), headers=mcp_auth_headers())
+    response = cluster.post("/mcp", protocol.tool_call(tool, arguments), headers=mcp_auth_headers())
     assert response.status_code == 200, response.text
-    data = next(line for line in response.text.splitlines() if line.startswith("data: "))
-    result = json.loads(data.removeprefix("data: "))["result"]
+    result = protocol.result(response)
     assert result["isError"] is False, result
     return result["structuredContent"]
 
 
 @pytest.mark.criterion("ticketscope--e6-s5--AC-3")
 def test_both_tools_answer_a_valid_token_with_the_direct_v1_bodies() -> None:
-    direct = _post("/v1/search", SEARCH_ARGUMENTS)
+    direct = cluster.post("/v1/search", SEARCH_ARGUMENTS)
     assert direct.status_code == 200, direct.text
     assert _call_with_a_token("search_similar_issues", SEARCH_ARGUMENTS) == direct.json()
 
@@ -188,6 +157,6 @@ def test_both_tools_answer_a_valid_token_with_the_direct_v1_bodies() -> None:
 
 @pytest.mark.criterion("ticketscope--e6-s5--AC-3")
 def test_v1_and_the_page_need_no_token() -> None:
-    for response in (_post("/v1/search", SEARCH_ARGUMENTS), _get("/")):
+    for response in (cluster.post("/v1/search", SEARCH_ARGUMENTS), _get("/")):
         assert response.status_code == 200, response.text
         assert "www-authenticate" not in response.headers

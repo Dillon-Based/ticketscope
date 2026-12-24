@@ -6,26 +6,20 @@ scales `api` back and waits for it to be Ready, so a rerun on the same cluster s
 """
 
 import asyncio
-import os
 import subprocess
 import time
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager
+from collections.abc import Iterator
 from typing import Any
 
-import httpx2
 import pytest
-from mcp import Client
-from mcp.client.streamable_http import streamable_http_client
 
-from tests.kind import gateway, mcp_auth_headers
+from tests.mcp import cluster
 
 pytestmark = [
     pytest.mark.kind,
     pytest.mark.criterion("ticketscope--e4-s7--AC-1"),
 ]
 
-NAMESPACE = os.environ.get("TICKETSCOPE_NAMESPACE", "ticketscope")
 API = "deployment/ticketscope-api"
 MCP = "deployment/ticketscope-mcp"
 API_TIMEOUT_SECONDS = 10  # chart default for mcp.apiTimeoutSeconds
@@ -35,7 +29,7 @@ RESTORE_TIMEOUT = "300s"
 
 def _kubectl(*args: str) -> str:
     return subprocess.run(
-        ["kubectl", "-n", NAMESPACE, *args], check=True, capture_output=True, text=True
+        ["kubectl", "-n", cluster.NAMESPACE, *args], check=True, capture_output=True, text=True
     ).stdout.strip()
 
 
@@ -57,21 +51,11 @@ def api_at_zero() -> Iterator[None]:
         _kubectl("wait", "--for=condition=Available", API, f"--timeout={RESTORE_TIMEOUT}")
 
 
-@asynccontextmanager
-async def _client() -> AsyncIterator[Client]:
-    url, host = gateway()
-    async with (
-        httpx2.AsyncClient(headers={"Host": host, **mcp_auth_headers()}, timeout=60) as http,
-        Client(streamable_http_client(f"{url}/mcp", http_client=http)) as client,
-    ):
-        yield client
-
-
 def test_mcp_stays_ready_and_both_tools_return_the_unreachable_detail(api_at_zero: None) -> None:
     assert _replicas(MCP, ".status.readyReplicas") == _replicas(MCP, ".spec.replicas")
 
     async def call(tool: str, arguments: dict[str, Any]) -> Any:
-        async with _client() as client:
+        async with cluster.mcp_client(timeout=60) as client:
             return await client.call_tool(tool, arguments)
 
     for tool, arguments in (

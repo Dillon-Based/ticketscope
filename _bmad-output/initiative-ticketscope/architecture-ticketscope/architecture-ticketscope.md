@@ -420,15 +420,15 @@ flowchart TD
   - **Linter.** `.importlinter` lets `http.app` import `adapters.code_postgres`, and gains two contracts: `core.code` imports no other `core` module, and no other `core` module imports `core.code`.
   - **Independence.** `/readyz` ignores the code index. With no index loaded, only the code endpoints fail, with 503.
   - **On or off.** `code.enabled` turns the feature on (AD-25): on for kind, off for EKS. Off means no `load-code` Job, and `mcp` does not list the code tools; the chart passes the switch to `mcp` as `TICKETSCOPE_CODE_ENABLED`, default false. The migration and the endpoints are always there, and `api` does not read the switch.
-  - **Eval deploys.** `kind-up.sh` sets `code.enabled=false` when `EVAL_ENABLED=1`, so a failed code download cannot fail the eval gate.
+  - **Eval deploys.** `kind-up.sh` sets `code.enabled=false` when `EVAL_ENABLED=1`, so a failed code download cannot fail the eval gate. `scripts/eval_chart_changed.py` renders with the same override so a code-only pin change cannot trigger eval through the chart diff.
 
 ### AD-28 — A codebase is pinned to a commit and loaded by `load-code` [ADOPTED]
 
 - **Binds:** code search, first slice
 - **Prevents:** search results that drift with every push, line numbers that match no known version, code re-indexing tied to the frozen issue snapshot, and code the project may not distribute reaching an image or CI.
 - **Rule:**
-  - **Source.** The slice indexes one codebase: the Python files under `src`, `tests`, `scripts` and `images` of ticketscope's own public repository. `src` alone is too few files for a top-10 check to mean much.
-  - **Pin.** Values name the repository, the full commit SHA and a SHA-256 of the content. The digest is computed over the sorted paths and bytes of the selected files, not over the downloaded archive, because GitHub does not promise byte-stable source archives. `load-code` refuses a mismatch and keeps the previous index.
+  - **Source.** The slice indexes nonempty Python files under `src`, `tests`, `scripts` and `images` of ticketscope's own public repository. Exclude empty files from both the digest and the index. `src` alone is too few files for a top-10 check to mean much. See AD-30 for the separate ranking experiment.
+  - **Pin.** Values name the repository, the full SHA of a commit on `main` and a SHA-256 of the content. The digest is computed over the sorted paths and bytes of the selected files, not over the downloaded archive, because GitHub does not promise byte-stable source archives. `load-code` refuses a mismatch and keeps the previous index.
   - **Writer.** `load-code` (`jobs.load_code`) is the only writer of the code tables, connects as the app owner, and never touches a corpus table. `load` never touches a code table. It replaces its codebase's files, excerpts and `code_meta` row in one transaction, leaves every other codebase's rows alone, and does nothing when the commit, digest and `code_index_version` are unchanged.
   - **Index version.** `code_index_version` names the splitting and excerpt rules. Changing either bumps it, which forces a reload. It is separate from `preprocessing_version`, so a code change never forces an issue reload or a new baseline.
   - **Codebase name** (added 2026-12-24). Every codebase has a short name, set in values (`ticketscope` for this one). It is part of every code table's key, every hit and every file read, because two repositories can hold the same path. The slice loads one codebase; epic 12 loads many.
@@ -448,9 +448,9 @@ code_excerpt  (codebase, path, ordinal) (primary key), start_line, end_line, sym
 - **Rule:**
   - **Ranking.** Whole files are ranked with pg_textsearch BM25 over `code_file.search_terms` (AD-9). The spike (PR #69) found whole files rank slightly better than methods (0.53 against 0.49 in the top 10).
   - **Terms.** One `core.code` function turns text into terms, for files at load and for the query at search. It splits camelCase and snake_case. It has no hand-written noise list: the spike's drops "issue" and "result", which are domain words here. Stemming and stop words are left to the index's `english` configuration. Path terms are part of `search_terms`, once and unweighted: the spike's file-name weight changed no top-10 count in the trial below.
-  - **Excerpts.** At load, Python's `ast` gives one excerpt per function, method and class. Every file also has one for the whole file, with no symbol, used only when no other excerpt holds a query term or the file does not parse. The spike's brace counting is not reused: on Python it made most files a single chunk labelled line 1.
+  - **Excerpts.** At load, Python's `ast` gives one excerpt per function, method and class. For a decorated definition, start the excerpt on the line of its first decorator. Every indexed file also has one excerpt for the whole file, with no symbol, used only when no other excerpt holds a query term or the file does not parse. The spike's brace counting is not reused: on Python it made most files a single chunk labelled line 1.
   - **Which excerpt.** Among a file's excerpts that hold a query term, those of 60 lines or fewer come first, then the one covering the most distinct query terms, then the shortest, then the lowest start line. Ties must not go to the lowest start line first: that picks the enclosing class or function, and the 60-line cut then hides the match. The adapter counts the covered terms in Postgres, under the same `english` configuration as the ranking, so stop words never count; `core.code` applies the order above. Line numbers are 1-based and inclusive, and always match the file at `commit_sha`.
-  - **Limits.** An excerpt returns at most 60 lines and a file read at most 400. A cut result says so.
+  - **Limits.** An excerpt returns at most 60 lines and a file read at most 400. A cut result says so. For a file read, default an omitted start to line 1. Resolve an omitted end or an end past the last line to the last line. Return 422 if start is below 1, past the last line or after the resolved end. With an index loaded, a request for an empty file excluded from that index returns 404.
   - **Tool descriptions.** `search_code` tells the model that the right file is often in the top 10 but not always first, and to read several results and search again in other words. The spike's live model worked with that text: its first pick was right for 57% of 37 tickets, against 27% for the top search result.
 
 ```text
@@ -471,11 +471,13 @@ GET  /v1/code/file?codebase=&path=&start_line=&end_line=
 - **Prevents:** a code score entering `eval/baseline.json`, and a check that passes by luck or finds its own questions.
 - **Rule:**
   - **Where.** A `-m kind` test in `tests/integrated`, in the existing `integrated-check` job, asks through `/v1/code/search`. `mcp-e2e.yml` checks the two tools. No new workflow, and nothing under `eval/` changes.
-  - **Queries.** A committed file of at least 20 queries pairs a plain-words question with the path that answers it. Questions are written before their ranks are looked at.
-  - **No leak.** The pinned commit is older than the query file, so the search cannot find the questions.
-  - **Pass rule.** The number of queries whose file is in the top 10 is at least 80% of them. The pin makes the count repeatable, so it moves only when the pin, the queries or the ranking rules change.
+  - **Queries.** Commit at least 20 plain-words questions, each paired with exactly one expected path, before the first ranking run. Drop a question during authoring if two files answer it equally well. Keep each question unchanged after its rank is seen.
+  - **No leak.** The pinned commit predates the commit that introduced the question file. Fetch enough history to verify their order.
+  - **File-read oracle.** Before comparing a kind file read with `git show <commit>:<path>`, fetch the pin with `git fetch --depth=1 origin <commit>` if it is absent.
+  - **Pass rule.** At least 80% of the questions must have their expected path in the top 10. If the check falls below 80%, first try omitting `tests/` in a separate experiment using the same question and answer pairs. Record the real count, control count and corpus size for both runs in the PR. The CI index keeps the AD-28 selection until an approved update to AD-28 and story 10.1 adopts a different corpus.
   - **Control.** The report shows the same count with each query scored against another query's file. The real count is always read beside it. It is reported, not gated.
   - **Tool lists.** Three tests assert exactly two tools: `tests/mcp/test_search_tool.py`, `tests/mcp/test_claude_desktop_replay.py` and `tests/unit/test_mcp_server.py`. The first two run on kind and expect four; the unit test covers the switch on and off.
+  - **Criterion tags.** Story 10.1 pytest evidence uses the story’s `E10-REQ-*` IDs as the last segment of each criterion tag, for example `ticketscope--e10-s1--E10-REQ-01a`.
   - **Eval still runs.** The slice changes `core`, `adapters` and `migrations`, so its PR triggers the full eval. `eval/baseline.json` must not change.
 
 ### Code search: what was decided, and by whom

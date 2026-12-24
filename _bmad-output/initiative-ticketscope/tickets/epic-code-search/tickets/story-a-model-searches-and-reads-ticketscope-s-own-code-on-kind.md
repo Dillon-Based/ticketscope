@@ -24,6 +24,7 @@ ticketscope is a search service over public bug-tracker issues, with an HTTP API
 - **What a model can do.** It asks a plain-words question with `search_code`, gets up to 50 files with a short excerpt each, and reads one with `get_code`.
 - **Where the code comes from.** A new `load-code` job fetches ticketscope's own Python files at a pinned commit, checks their digest and indexes them in Postgres.
 - **How we know it works.** A check in CI asks at least 20 committed questions and needs the right file in the top 10 for 80% of them.
+- **What it prepares.** Every file belongs to a named codebase. This story loads one, `ticketscope`; epic 12 adds many without changing the tools' inputs.
 - **What stays apart.** Issue search, its data and its eval baseline do not change. One chart switch turns code search off.
 
 The design is settled in the architecture spine, AD-27 to AD-30, which also fixes the names, tables and response shapes.
@@ -33,15 +34,21 @@ The design is settled in the architecture spine, AD-27 to AD-30, which also fixe
 - **E10-REQ-01a — Ranked files:** WHEN a client posts a question to `/v1/code/search`, the API shall return at most `k` files (default 10) in the AD-29 response shape, best first.
 - **E10-REQ-01b — One term rule:** `core.code` shall split files and questions into terms with the same function.
 - **E10-REQ-02a — Excerpt order:** The API shall pick each excerpt by AD-29's order: 60 lines or fewer, most distinct question terms, shortest, lowest start line.
+- **E10-REQ-01c — Codebase in a search:** Each hit shall carry its codebase name. WHEN a search names a codebase, the API shall return files of that codebase only.
 - **E10-REQ-02b — Excerpt limit:** IF the picked excerpt is longer than 60 lines, THEN the API shall return its first 60 with `truncated` true.
 - **E10-REQ-02c — Unparsed file:** IF a file does not parse as Python, THEN `load-code` shall index it with its whole-file excerpt only.
 - **E10-REQ-03a — File read:** WHEN a client gets `/v1/code/file` with a line range, the API shall return exactly those 1-based, inclusive lines of the file at the pinned commit.
+- **E10-REQ-03c — Codebase in a read:** A file read shall name its codebase, in `/v1/code/file` and in `get_code`.
 - **E10-REQ-03b — Read limit:** IF a read covers more than 400 lines, THEN the API shall return the first 400 with `truncated` true.
 - **E10-REQ-04a — Unknown path:** IF the path is not in the index, THEN the API shall return 404.
 - **E10-REQ-04b — Bad input:** IF the line range is invalid or `k` is outside 1 to 50, THEN the API shall return 422.
+- **E10-REQ-04c — Unknown codebase:** IF a code index is loaded and a request names a codebase that is not in it, THEN the API shall return 404.
 - **E10-REQ-05 — No index:** IF no code index is loaded, THEN both code endpoints shall return 503.
 - **E10-REQ-06a — Pinned load:** WHEN the release installs with code search on, `load-code` shall replace the files, excerpts and code version in one transaction.
 - **E10-REQ-06b — No repeat work:** WHEN the commit, digest and `code_index_version` are unchanged, `load-code` shall write nothing.
+- **E10-REQ-06c — Other codebases:** WHEN `load-code` replaces a codebase, it shall leave every other codebase's rows unchanged.
+- **E10-REQ-06d — Selection:** `load-code` shall take the folders and file types to index from the chart values.
+- **E10-REQ-06e — Pin script:** WHEN a person runs `scripts/code_pin.py` with a repository and a commit, it shall print the commit and the digest that `load-code` accepts.
 - **E10-REQ-07 — Wrong content refused:** IF the fetched files do not match the pinned digest, THEN `load-code` shall exit non-zero with the previous index intact.
 - **E10-REQ-08a — Four tools:** WHILE code search is on, the MCP server shall list `search_similar_issues`, `get_issue`, `search_code` and `get_code`.
 - **E10-REQ-08b — Same bodies:** WHEN a client calls a code tool, the MCP server shall return the matching `/v1` body as structured output.
@@ -76,6 +83,9 @@ The design is settled in the architecture spine, AD-27 to AD-30, which also fixe
 | E10-REQ-04a, 04b | Unknown path; start after end; `k` of 0 and 51 | 404; 422 for the others | API test |
 | E10-REQ-05, INV-2 | A database with no code index | 503 on both code endpoints; `/v1/search` and `/readyz` answer 200 | Postgres-backed API test |
 | E10-REQ-06a, 06b | `load-code` run twice | The second run leaves `loaded_at` unchanged | Postgres test |
+| E10-REQ-01c, 03c, 04c | Two codebases that hold the same path, with different text | A search that names one returns only its file; a read returns the text of the one named; an unknown codebase is 404; a read with no codebase is 422 | Postgres-backed API test |
+| E10-REQ-06c | A reload of one of two codebases | The other codebase's rows and `loaded_at` are unchanged | Postgres test |
+| E10-REQ-06d, 06e | Other folders and file types in the values; the script's output used as the pin | Only matching files are indexed; the load succeeds | Unit and Postgres test |
 | E10-REQ-07 | One wrong digest after a good load | Non-zero exit; the old index still answers | Postgres test |
 | E10-REQ-08a to 08d | List and call the tools through the Gateway, including an unknown path | Four tools; bodies equal `/v1`; a tool error with the API's detail | `tests/mcp` in `mcp-e2e`, auth off and on |
 | E10-REQ-09a, 09c | Render the chart with default, kind and EKS values | A `load-code` Job for kind only | Chart test |
@@ -99,6 +109,7 @@ Verify: after `scripts/kind-up.sh`, an MCP client lists four tools, asks `search
 ## Notes
 
 - Three tests assert exactly two tools today and change here: `tests/mcp/test_search_tool.py`, `tests/mcp/test_claude_desktop_replay.py` and `tests/unit/test_mcp_server.py` (AD-30).
+- `tests/unit/test_import_linter_enforcement.py` asserts 10 contracts and also changes; the two new ones make 12.
 - The slice changes `core`, `adapters` and `migrations`, so its PR runs the full eval, about 45 minutes.
 - The questions are written before anyone looks at their ranks (AD-30).
 - The prototype in PR #69 is a design reference only; nothing is imported from it.

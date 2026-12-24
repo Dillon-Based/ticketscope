@@ -32,10 +32,10 @@ A model using ticketscope over MCP finds the right source file in the top 10 for
 
 ## Requirements
 
-- **E10-REQ-01 — Search:** WHEN a client posts a question to `/v1/code/search`, the API shall return the best-matching source files in rank order, each with one excerpt, and the code version.
+- **E10-REQ-01 — Search:** WHEN a client posts a question to `/v1/code/search`, the API shall return the best-matching source files in rank order, each with its codebase and one excerpt, and the code versions searched.
 - **E10-REQ-02 — Shortest best excerpt:** The API shall choose each hit's excerpt by the order in AD-29, so that a match inside a function is not shown as its enclosing class.
-- **E10-REQ-03 — Read:** WHEN a client gets `/v1/code/file` with a path and an optional line range, the API shall return those lines as they are at the pinned commit.
-- **E10-REQ-04 — Refused requests:** IF a request names an unknown path, a bad line range or a `k` outside 1 to 50, THEN the API shall refuse it with the status AD-29 gives.
+- **E10-REQ-03 — Read:** WHEN a client gets `/v1/code/file` with a codebase, a path and an optional line range, the API shall return those lines as they are at the pinned commit.
+- **E10-REQ-04 — Refused requests:** IF a request names an unknown codebase, an unknown path, a bad line range or a `k` outside 1 to 50, THEN the API shall refuse it with the status AD-29 gives.
 - **E10-REQ-05 — No index:** IF no code index is loaded, THEN the code endpoints shall return 503.
 - **E10-REQ-06 — Pinned load:** WHEN the release installs with code search on, `load-code` shall index the codebase at the pinned commit.
 - **E10-REQ-07 — Wrong content refused:** IF the fetched files do not match the pinned digest, THEN `load-code` shall fail and keep the previous index.
@@ -63,7 +63,7 @@ A model using ticketscope over MCP finds the right source file in the top 10 for
 
 ## Boundaries
 
-- Non-goal: dense search over code, re-indexing on change, several codebases, languages other than Python, and linking tickets to their fixes.
+- Non-goal: dense search over code, re-indexing on change, loading more than one codebase, languages other than Python, and linking tickets to their fixes. All but the last belong to epic-code-handover (epic 12).
 - Non-goal: code search on EKS. It stays off there; turning it on later is one value (AD-27).
 - Non-goal: the prototype's `find_text`, `code_from_log` and `investigate_ticket`. They start the log-queries epic, provisionally epic 11.
 - Non-goal: code search on the search page, and a server-side LLM.
@@ -79,5 +79,6 @@ A model using ticketscope over MCP finds the right source file in the top 10 for
 
 ## Notes
 
+- Decision: the codebase name is in the table keys, the hits and `get_code` from this slice, although it loads one codebase. The service will be handed over to people with dozens of large private repositories, and changing the tool's inputs then would break them (user, 2026-12-24).
 - Decision: one story, because the slice is one path and no half of it can be checked from outside (handoff from the architect review, 2026-12-23).
 - Decision: built before epic 9 (context boundaries, PR #111), because the slice adds modules that epic does not rename. Both edit `.importlinter`; epic 9's contracts then cover five contexts, not four (architect review, 2026-12-23).

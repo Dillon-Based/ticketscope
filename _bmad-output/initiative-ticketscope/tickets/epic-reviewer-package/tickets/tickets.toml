@@ -1,0 +1,45 @@
+# epic-reviewer-package stories, in build order. `id` is permanent, never reused.
+# One lane: all three edit README.md.
+
+[[entry]]
+id = 1
+type = "story"
+title = "A reviewer understands the project and its results from the README"
+description = "A reviewer opens the README and learns what ticketscope is, how it is built, what the eval measured and which decisions shaped it, with no live environment needed. Story 2 adds the live evidence to it."
+verify = "On GitHub, the README renders the diagram, the results table with its explanation, two or three decision records and the drill results, and says the failure drill has not run if that is still so. Adding the word production to it makes the check fail."
+covers = ["E08-REQ-01", "E08-REQ-02", "E08-REQ-03", "E08-REQ-04", "E08-REQ-05", "E08-REQ-06", "E08-REQ-07", "E08-REQ-13", "E08-REQ-16"]
+context = ["_bmad-output/initiative-ticketscope/architecture-ticketscope/architecture-ticketscope.md", "docs/decisions/adr-eval-runs-when-it-can-matter.md"]
+references = ["architecture — _bmad-output/initiative-ticketscope/architecture-ticketscope/architecture-ticketscope.md, section Structural Seed (AD-2, AD-12, AD-18)"]
+after = ["3.8", "5.11"]
+hitl = false
+risk = "low"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A reviewer sees the live system answer Claude Desktop"
+description = "A reviewer watches Claude Desktop sign in and answer from ticketscope, sees that call as one trace, and finds the live link. A person records these in the live window of story 6.7, fills the claims ledger and runs the 5-minute check."
+verify = "Signed out of GitHub, a reader plays the clip, opens the trace screenshot and follows the live link from the README; the author confirms a ledger row for every claim; and someone new to the project names the three abilities and their evidence after 5 minutes."
+covers = ["E08-REQ-06", "E08-REQ-07", "E08-REQ-08", "E08-REQ-09", "E08-REQ-10", "E08-REQ-11", "E08-REQ-12", "E08-REQ-14"]
+context = ["_bmad-output/initiative-ticketscope/architecture-ticketscope/architecture-ticketscope.md", "docs/runbooks/eks-tracer.md"]
+references = ["architecture — _bmad-output/initiative-ticketscope/architecture-ticketscope/architecture-ticketscope.md (AD-10, AD-11, AD-15, AD-24)", "runbook — docs/runbooks/eks-tracer.md"]
+after = [1, "4.7", "6.7"]
+hitl = true # a person records the clip and the trace, fills the ledger and finds the reader
+risk = "medium"
+refine = true
+done_checkpoint = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "A reviewer sees that a model can search the code too"
+description = "A reviewer learns from the README that a model can also find and read ticketscope's own source files, how well that works, and that it runs on kind only. If story 10.1 misses the deadline, this story is dropped."
+verify = "The README's code search section gives the same top-10 and control counts as the linked integrated-check run, says it runs on kind only, and claims neither log queries nor other teams' repositories."
+covers = ["E08-REQ-02", "E08-REQ-12", "E08-REQ-15", "E08-REQ-16"]
+context = ["_bmad-output/initiative-ticketscope/architecture-ticketscope/architecture-ticketscope.md", "docs/decisions/adr-context-map.md"]
+references = ["architecture — _bmad-output/initiative-ticketscope/architecture-ticketscope/architecture-ticketscope.md (AD-27, AD-28, AD-30)"]
+after = [2, "10.1"]
+hitl = true # a person adds the claims ledger row
+risk = "low"
+refine = true

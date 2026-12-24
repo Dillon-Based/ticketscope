@@ -44,7 +44,7 @@ Panel checks run the query stored in the installed dashboard.
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| AC-1 | Calls to both tools | Two series, one per tool | Kind test |
+| AC-1 | Calls to `search_similar_issues` and `get_issue` | One series for each of the two. Series for other tools, such as the code tools of story 10.1, do not fail the check | Kind test |
 | AC-2 | `get_issue` with a key that does not exist | The `ticketscope-mcp` error count rises by exactly one | Kind test |
 | AC-2 | One tool call while `ticketscope-api` is scaled to zero | The `ticketscope-mcp` error count rises by exactly one | Kind test, run with `tests/mcp/test_unreachable_api.py` |
 | AC-3 | A test trace with status `ERROR` on the `ticketscope-api` SERVER span and its `retrieval` child | The `ticketscope-api` error count rises by exactly one | Kind test |

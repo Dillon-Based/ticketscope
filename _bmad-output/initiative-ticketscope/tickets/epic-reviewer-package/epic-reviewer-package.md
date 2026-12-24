@@ -3,7 +3,9 @@ type: epic
 title: "A reviewer gets ticketscope in 5 minutes"
 parent: initiative-ticketscope
 covers: [R12, R13]
-sources: []
+sources:
+  - _bmad-output/initiative-ticketscope/brief-ticketscope/brief-ticketscope.md
+  - _bmad-output/initiative-ticketscope/brief-ticketscope/addendum.md
 companions: []
 after: []
 refined: false
@@ -29,6 +31,33 @@ Every supported claim has a backed row in the claims ledger, and the wording fol
 
 A hiring manager verifies the project's three claims from the README within 5 minutes (initiative R12, R13; brief Success Criteria 4, 6).
 
+## Requirements
+
+- **E08-REQ-01 — What it is:** The README shall open with what ticketscope does, who it is for, and the three abilities it proves, before any other section.
+- **E08-REQ-02 — Diagram:** The README shall show an architecture diagram whose components are the ones the charts and Terraform deploy.
+- **E08-REQ-03 — Results explained:** The README shall say, next to the generated results table, what was measured and what the numbers show for each mode, including where a mode does not win.
+- **E08-REQ-04 — Gate as it runs:** The README shall describe when the eval gate runs as `docs/decisions/adr-eval-runs-when-it-can-matter.md` records it.
+- **E08-REQ-05 — Decision records:** The README shall link two or three decision records, each with one sentence on what was decided.
+- **E08-REQ-06 — Drills:** The README shall link each CloudNativePG drill record with its result.
+- **E08-REQ-07 — Drill not run:** IF a drill record says it has not been run, THEN the README shall say so and claim nothing from it.
+- **E08-REQ-08 — Clip:** The README shall show a recorded clip in which Claude Desktop, signed in to the live server, calls `search_similar_issues` and answers from its results.
+- **E08-REQ-09 — Trace:** The README shall show a screenshot of one trace that spans `ticketscope-mcp`, `ticketscope-api` and the database query.
+- **E08-REQ-10 — Live link:** The README shall link the live URL and say that it answers only while a demo environment is up.
+- **E08-REQ-11 — Nothing private in the media:** The clip and the screenshots shall show no token, account id, email address or person identifier.
+- **E08-REQ-12 — Claims ledger:** Every claim the README makes shall have a row in the author's claims ledger that names its repo or CI record.
+- **E08-REQ-13 — Wording:** IF the README contains "production" or "vector database", THEN a check in `ci.yml` shall fail.
+- **E08-REQ-14 — Five minutes:** WHEN a person who has not worked on the project has read the README for 5 minutes, they shall name the three abilities and point to the evidence for each.
+- **E08-REQ-15 — Code search:** The README shall say what code search does, give its top-10 count with the control count beside it, and say that it runs on kind only.
+- **E08-REQ-16 — No claim ahead of the code:** The README shall claim no feature that is not on `main`; today that covers log queries and indexing another team's repositories.
+
+## Story Coverage Matrix
+
+| Story | Chunky Vertical Slice | Requirements Covered |
+| --- | --- | --- |
+| **8.1** | Everything the README can show without a live environment | E08-REQ-01 to E08-REQ-07, E08-REQ-13, E08-REQ-16 |
+| **8.2** | The live evidence, the claims ledger and the 5-minute check | E08-REQ-06 to E08-REQ-12, E08-REQ-14 |
+| **8.3** | Code search, once it exists | E08-REQ-02, E08-REQ-12, E08-REQ-15, E08-REQ-16 |
+
 ## Done when
 
 - The README holds the architecture diagram, the CI eval table, the clip, the trace screenshot and two or three decision records (R12).
@@ -40,7 +69,9 @@ A hiring manager verifies the project's three claims from the README within 5 mi
 
 - Generating the eval table belongs to epic-eval-gate; this epic places it.
 - If epic-eks-environment is cut, this epic records the CloudNativePG restore and failure drills on kind, and the README links the kind deployment through the tunnel.
-- Out: handover work (initiative Boundaries).
+- Out: the handover runbook and licence (epic-code-handover).
+- Out: turning code search on for EKS; it stays off there (epic-code-search Boundaries).
+- Out: taking part in the live window beyond recording it. The sign-in is story 6.7 and the failure drill is story 5.8.
 - Touch point: the author's claims ledger — rows added outside this repo; owner: epic-reviewer-package
 
 ## References
@@ -55,3 +86,10 @@ A hiring manager verifies the project's three claims from the README within 5 mi
 - Waits on epic-eks-environment because: it needs the live URL and the recorded CloudNativePG drills. If epic 5 is cut, this edge is dropped and this epic records the drills on kind.
 - Waits on epic-mcp-oauth because: the clip records an authenticated Claude Desktop session. If epic 6 is cut, this edge is dropped and the clip is unauthenticated.
 - Decision: Adopted the architecture spine. If epic 5 is cut, this epic records the CloudNativePG drills on kind and links the tunnel deployment; it now waits on epic-mcp-server for the trace (user, 2026-11-05).
+- Waits on epic-code-search because: story 8.3 describes it. If epic 10 slips past the deadline, story 8.3 is dropped and nothing else changes.
+- Decision: code search gets its own last story, so that the rest does not wait for it; it stays off on EKS, so the clip and the live link do not show it (user, 2026-12-24).
+- Assumption: three stories in one lane, because all three edit the README. 8.1 needs no live environment and can start now.
+- Assumption: the wording check is an exact match on two phrases in `README.md`. The author removes "vector database" from it when the claims ledger has a row for it.
+- Assumption: the Grafana dashboard is not a README requirement, because R12 does not list it and epic 7 is cut first. If its screenshot is committed when story 8.2 is built, the README links it.
+- Open question: the epic 5 retrospective asks for three items to be triaged before a live link is published: the load balancer still allows TLS 1.0 and 1.1, the deploy role can attach any managed policy to roles it creates, and the ENI tag filter is unconfirmed. Sofia's pick: fix TLS in its own small story before the live window, observe the ENI tags during the window, and leave the deploy role deferred, because it needs a bootstrap re-apply and the link does not expose it. Owner: the author. It blocks E08-REQ-10 only.
+- Open question: who is the reader for the 5-minute check (E08-REQ-14)? Owner: the author. It blocks closing story 8.2, not starting it.

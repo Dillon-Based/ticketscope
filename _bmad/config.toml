@@ -16,3 +16,9 @@ auto_validate = "true"
 auto_heal_failures = "true"
 max_healing_iterations = "3"
 use_mcp_healing = "true"
+
+[modules.core-tools]
+design_system = ""
+
+[modules.method]
+repo_topology = "monorepo"

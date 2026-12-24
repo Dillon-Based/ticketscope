@@ -6,7 +6,7 @@ parent: epic-grafana-dashboard
 covers: [R3, R4, R5, R6, R8]
 after: [1, "4.7", "5.11"]
 context: [_bmad-output/initiative-ticketscope/architecture-ticketscope/architecture-ticketscope.md]
-refined: false
+refined: true
 hitl: true
 risk: medium
 ---

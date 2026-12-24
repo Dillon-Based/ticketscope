@@ -6,7 +6,7 @@ parent: epic-reviewer-package
 covers: [E08-REQ-01, E08-REQ-02, E08-REQ-03, E08-REQ-04, E08-REQ-05, E08-REQ-06, E08-REQ-07, E08-REQ-13, E08-REQ-16]
 context: [_bmad-output/initiative-ticketscope/architecture-ticketscope/architecture-ticketscope.md, docs/decisions/adr-eval-runs-when-it-can-matter.md]
 after: ["3.8", "5.11"]
-refined: false
+refined: true
 hitl: false
 risk: low
 ---

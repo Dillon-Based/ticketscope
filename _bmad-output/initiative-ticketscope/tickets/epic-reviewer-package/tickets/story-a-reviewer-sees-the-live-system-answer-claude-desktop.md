@@ -3,10 +3,10 @@ id: 2
 type: story
 title: "A reviewer sees the live system answer Claude Desktop"
 parent: epic-reviewer-package
-covers: [E08-REQ-06, E08-REQ-07, E08-REQ-08, E08-REQ-09, E08-REQ-10, E08-REQ-11, E08-REQ-12, E08-REQ-14]
+covers: [E08-REQ-06, E08-REQ-07, E08-REQ-08, E08-REQ-09, E08-REQ-10, E08-REQ-11, E08-REQ-12, E08-REQ-14, E08-REQ-17]
 context: [_bmad-output/initiative-ticketscope/architecture-ticketscope/architecture-ticketscope.md, docs/runbooks/eks-tracer.md]
-after: [1, "4.7", "6.7"]
-refined: false
+after: [1, 4, "4.7", "6.7"]
+refined: true
 hitl: true
 risk: medium
 ---
@@ -31,6 +31,7 @@ The README from story 8.1 explains ticketscope. This story adds the proof that i
 - **E08-REQ-07 — Drill not run:** IF the failure drill has still not run, THEN the README shall keep saying so.
 - **E08-REQ-12 — Claims ledger:** Every claim the README makes shall have a row in the author's claims ledger that names its repo or CI record.
 - **E08-REQ-14 — Five minutes:** WHEN a person who has not worked on the project has read the README for 5 minutes, they shall name the three abilities and point to the evidence for each.
+- **E08-REQ-17 — Current TLS:** IF a client offers only TLS 1.0 or 1.1, THEN the live URL shall refuse the connection.
 
 ## Invariants & Boundaries
 
@@ -48,6 +49,7 @@ The README from story 8.1 explains ticketscope. This story adds the proof that i
 | E08-REQ-06, 07 | `docs/drills/failure-drill.md` beside the README | They agree | PR review |
 | E08-REQ-12 | A list of the README's claims beside the ledger | A row for each; the PR gives the count, not the ledger's text | The author |
 | E08-REQ-14 | A reader new to the project, 5 minutes, README only | Three abilities named, evidence found for each; misses are recorded in the PR | A person |
+| E08-REQ-17 | `openssl s_client -tls1_1`, then `-tls1_2`, against the live hostname, from a client that can offer both | The first is refused, the second connects | A person, in the window |
 
 Verify: signed out of GitHub, play the clip, open the trace, and follow the live link.
 
@@ -64,5 +66,5 @@ Verify: signed out of GitHub, play the clip, open the trace, and follow the live
 - The sign-in screen shows an email address. Start the clip after it, or crop it out.
 - No trace screenshot or clip exists in the repo today. Story 4.2's screenshot was waived.
 - The hostname is already public in `docs/drills/recreate-drill.md`.
-- The live-link requirement waits for the open question on TLS in the epic's Notes.
+- During the window, list the network interfaces of the load balancer and record whether they carry the tag `scripts/leftover-check.sh` filters on. This closes an entry in `deferred-work.md`.
 - The clip's format and where it is stored are the plan's choice. It has to play for a reader who is not signed in.

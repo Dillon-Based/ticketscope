@@ -8,7 +8,7 @@ sources:
   - _bmad-output/initiative-ticketscope/brief-ticketscope/addendum.md
 companions: []
 after: []
-refined: false
+refined: true
 risk: low
 ---
 
@@ -49,13 +49,15 @@ A hiring manager verifies the project's three claims from the README within 5 mi
 - **E08-REQ-14 — Five minutes:** WHEN a person who has not worked on the project has read the README for 5 minutes, they shall name the three abilities and point to the evidence for each.
 - **E08-REQ-15 — Code search:** The README shall say what code search does, give its top-10 count with the control count beside it, and say that it runs on kind only.
 - **E08-REQ-16 — No claim ahead of the code:** The README shall claim no feature that is not on `main`; today that covers log queries and indexing another team's repositories.
+- **E08-REQ-17 — Current TLS:** IF a client offers only TLS 1.0 or 1.1, THEN the live URL shall refuse the connection.
 
 ## Story Coverage Matrix
 
 | Story | Chunky Vertical Slice | Requirements Covered |
 | --- | --- | --- |
 | **8.1** | Everything the README can show without a live environment | E08-REQ-01 to E08-REQ-07, E08-REQ-13, E08-REQ-16 |
-| **8.2** | The live evidence, the claims ledger and the 5-minute check | E08-REQ-06 to E08-REQ-12, E08-REQ-14 |
+| **8.4** | The live link refuses outdated TLS | E08-REQ-17 |
+| **8.2** | The live evidence, the claims ledger and the 5-minute check | E08-REQ-06 to E08-REQ-12, E08-REQ-14, E08-REQ-17 |
 | **8.3** | Code search, once it exists | E08-REQ-02, E08-REQ-12, E08-REQ-15, E08-REQ-16 |
 
 ## Done when
@@ -88,8 +90,8 @@ A hiring manager verifies the project's three claims from the README within 5 mi
 - Decision: Adopted the architecture spine. If epic 5 is cut, this epic records the CloudNativePG drills on kind and links the tunnel deployment; it now waits on epic-mcp-server for the trace (user, 2026-11-05).
 - Waits on epic-code-search because: story 8.3 describes it. If epic 10 slips past the deadline, story 8.3 is dropped and nothing else changes.
 - Decision: code search gets its own last story, so that the rest does not wait for it; it stays off on EKS, so the clip and the live link do not show it (user, 2026-12-24).
-- Assumption: three stories in one lane, because all three edit the README. 8.1 needs no live environment and can start now.
-- Assumption: the wording check is an exact match on two phrases in `README.md`. The author removes "vector database" from it when the claims ledger has a row for it.
-- Assumption: the Grafana dashboard is not a README requirement, because R12 does not list it and epic 7 is cut first. If its screenshot is committed when story 8.2 is built, the README links it.
-- Open question: the epic 5 retrospective asks for three items to be triaged before a live link is published: the load balancer still allows TLS 1.0 and 1.1, the deploy role can attach any managed policy to roles it creates, and the ENI tag filter is unconfirmed. Sofia's pick: fix TLS in its own small story before the live window, observe the ENI tags during the window, and leave the deploy role deferred, because it needs a bootstrap re-apply and the link does not expose it. Owner: the author. It blocks E08-REQ-10 only.
+- Decision: stories 8.1, 8.2 and 8.3 form one lane, because all three edit the README. 8.1 and 8.4 need no live environment and can run in parallel (user, 2026-12-24).
+- Decision: the wording check is an exact match on two phrases in `README.md`. The author removes "vector database" from it when the claims ledger has a row for it (user, 2026-12-24).
+- Decision: the Grafana dashboard is not a README requirement, because R12 does not list it and epic 7 is cut first. If its screenshot is committed when story 8.2 is built, the README links it (user, 2026-12-24).
+- Decision: the load balancer refuses TLS 1.0 and 1.1 before the live link is published, as story 8.4, built before the live window. The ENI tags are observed in the window. The deploy role stays in deferred-work.md, because it needs a bootstrap re-apply and the link does not expose it. This settles action 3 of the epic 5 retrospective (user, 2026-12-24).
 - Open question: who is the reader for the 5-minute check (E08-REQ-14)? Owner: the author. It blocks closing story 8.2, not starting it.

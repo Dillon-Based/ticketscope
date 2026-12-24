@@ -6,7 +6,7 @@ parent: epic-reviewer-package
 covers: [E08-REQ-02, E08-REQ-12, E08-REQ-15, E08-REQ-16]
 context: [_bmad-output/initiative-ticketscope/architecture-ticketscope/architecture-ticketscope.md, docs/decisions/adr-context-map.md]
 after: [2, "10.1"]
-refined: false
+refined: true
 hitl: true
 risk: low
 ---

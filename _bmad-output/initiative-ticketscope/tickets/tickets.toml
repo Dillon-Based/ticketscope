@@ -61,6 +61,17 @@ after = [
 ]
 
 [[epic]]
+id = 10
+slug = "epic-code-search"
+title = "A model finds and reads the right source file over MCP"
+description = "A model connected to epic 4's MCP server asks a plain-words question, gets the best-matching files of one pinned codebase with an excerpt each, and reads the one it needs. A load-code job in epic 1's chart indexes ticketscope's own Python source at a pinned commit, apart from the issue corpus. It is on for kind and off for EKS and eval deploys. A top-10 check in CI measures it, outside epic 2's gate and baseline."
+covers = ["R14"]
+after = [
+  { epic = 1, needs = "the /v1 API, the migrate and load hooks in the chart, pg_textsearch, and the integrated check on kind" },
+  { epic = 4, needs = "the MCP server, apiclient and the mcp-e2e workflow" },
+]
+
+[[epic]]
 id = 7
 slug = "epic-grafana-dashboard"
 title = "One Grafana dashboard shows the service's telemetry"
@@ -85,3 +96,11 @@ after = [
   { epic = 5, needs = "the live URL and the recorded CloudNativePG drills; if epic 5 is cut, this edge is dropped, the README links the kind deployment through the tunnel, and this epic records the drills on kind" },
   { epic = 6, needs = "the authenticated Claude Desktop session to record; if epic 6 is cut, this edge is dropped and the clip is unauthenticated" },
 ]
+
+[[epic]]
+id = 12
+slug = "epic-code-handover"
+title = "Another team indexes its own private repositories without the author"
+description = "The service is handed to a team with dozens of large private repositories, mainly Java, that the author cannot see. They list their repositories in configuration, give a read-only token, and a scheduled job keeps each one indexed. Java files get method excerpts. A self-check prints counts and no source. It installs with code search only and nothing of the author's. A spike on public Java repositories comes first and settles search quality and size. Id 11 stays reserved for log queries."
+covers = ["R15"]
+after = [{ epic = 10, needs = "code search with the codebase named in its keys, hits and tools" }]

@@ -36,6 +36,8 @@ A hiring manager for AI-platform, platform or DevOps roles can verify all three 
 - R11 (brief Solution: Rebuildable): Helm deploys the app. GitHub Actions deploys to EKS through OIDC, with no stored cloud keys. CI runs the same chart on a local kind cluster.
 - R12 (brief Success Criteria 4; Scope In: README): A reviewer understands the project in 5 minutes from the README, which has an architecture diagram, the CI eval table, a recorded clip of Claude Desktop using ticketscope, a trace screenshot, and two or three decision records.
 - R13 (brief Success Criteria 6): Every claim the project supports has a row in the author's claims ledger, backed by a repo or CI record.
+- R14 (author, 2026-12-23; spine AD-27 to AD-30): Given a plain-words question, a code search API returns the source files of one pinned codebase that best match it, each with an excerpt, and reads a file by path. The remote MCP server offers both as tools. It is met when, on kind, an MCP client calls both tools, and at least 80% of at least 20 committed questions have the right file in the top 10.
+- R15 (author, 2026-12-24): Another team installs code search and indexes its own private repositories, dozens of them, large and mainly Java, without the author's help or access. It is met when a person who is not the author does so from the runbook alone, with a private Java repository.
 
 ## Constraints
 
@@ -57,14 +59,17 @@ A hiring manager for AI-platform, platform or DevOps roles can verify all three 
 - From the bootstrap layer, `terraform apply` brings up the live URL in under 30 minutes, destroying the environment leaves only the bootstrap layer billing, and hosting costs under $10/month (R10, R11).
 - A reviewer gets the project within 5 minutes from the README, the diagram, the eval table, the clip, the trace screenshot and the decision records (R12).
 - Every supported claim has a backed row in the claims ledger, and the CloudNativePG restore and failure drills are recorded (R3, R13).
+- On kind, an MCP client searches and reads the pinned codebase, and the top-10 check passes in CI (R14).
 
 ## Boundaries
 
-- Out: server-side LLM answers, DTU's real data or any tracker integration, handover work, always-on hosting, multi-tenancy, autoscaling experiments, model fine-tuning, and any UI beyond one page (brief Scope Out).
+- Out: server-side LLM answers, DTU's real data or any tracker integration, always-on hosting, multi-tenancy, autoscaling experiments, model fine-tuning, and any UI beyond one page (brief Scope Out).
 - Out: S3 Vectors or any second vector store (addendum Vector stores lists it only as a possible comparison).
 - Out: an eval of tool-call behaviour, and a youscope-style non-ML recommender baseline; keyword BM25 is the baseline (addendum MCP state, youscope reference; spine Deferred).
 - Touch point: The Public Jira Dataset v7 on Zenodo — the source of the corpus, read only; owner: epic-search-baseline
 - Touch point: GitHub Releases — hosts the versioned corpus snapshot and precomputed embeddings; owner: epic-search-baseline
+- Touch point: ticketscope's own public repository on GitHub — the source of the code index, read only at a pinned commit; owner: epic-code-search
+- Touch point: the receiving team's git host — read only, in the team's own installation, never reached by the author; owner: epic-code-handover
 - Touch point: Claude Desktop — the MCP client, configured only; owner: epic-mcp-server
 - Touch point: a tunnel service — exposes the kind cluster to Claude Desktop before EKS exists; owner: epic-mcp-server
 - Touch point: AWS account, S3, ECR and DNS — consumed and configured by Terraform; owner: epic-eks-environment
@@ -93,8 +98,12 @@ A hiring manager for AI-platform, platform or DevOps roles can verify all three 
 - Decision: Corpus switched by spike 1.12 from Kubernetes GitHub issues to Mojang bug-tracker issues (MCL, REALMS, MCD) in The Public Jira Dataset v7 (Zenodo 15719919, CC BY 4.0). The Kubernetes snapshot had 21 duplicates and none with a target. The Mojang subset has 10,466 in-subset duplicate pairs, and the author accepted Mojang's terms. R1, the overview and the corpus touch point now name this source; the brief still says Kubernetes and is superseded here (user, 2026-11-06).
 - Decision: Ground truth volume answered by spike 1.12: 10,466 in-subset duplicate pairs (10,162 short, 304 log-heavy), 9 of 10 sampled pairs judged real duplicates. Supersedes the open question (user, 2026-11-06).
 - Decision: Corpus fit answered by spike 1.12: the corpus is support-style player reports, 18 of 20 sampled issues judged support-like. Supersedes the open question (user, 2026-11-06).
+- Decision: Code search is a first-class feature, added as R14. The first slice is keyword only, over ticketscope's own source, on kind, with a top-10 check in CI, due 2026-12-31. The brief does not mention it and is superseded here (user, 2026-12-23; spine, "Code search: what was decided, and by whom").
+- Decision: Code search is an epic with one story for now, although a one-story capability is normally a bare story: this initiative holds epics only, and dense search, re-indexing and several codebases would join the same epic. Log queries are a separate epic, provisionally 11 (handoff from the architect review, 2026-12-23).
+- Decision: Handover work is in scope for code search, as R15 and epic-code-handover (epic 12). It supersedes the brief's Scope Out line on handover work, and is not part of the 2026-12-31 version. The public-material constraint still holds: the author's repository, CI and images never hold the team's code or name (user, 2026-12-24).
 - Assumption: The cluster counts as production for every epic: kind in CI until the EKS epic lands, and EKS after that.
 - Assumption: Success Criteria 5 (the interview test on CloudNativePG storage, backups and failure) is evidenced by a recorded restore drill and failure drill (R3), run on EKS, or on kind if epic-eks-environment is cut.
 - Open question: MCP auth. Which external hosted OAuth authorisation server should be used, and does it work with Claude Desktop's remote-connector flow and Client ID Metadata Documents? The spine rules out running one on the cluster. (brief Open Questions)
 - Open question: AWS account. Do the new-account credits cover EKS, or must the account move to the paid plan? (brief Open Questions; addendum AWS cost)
 - Open question: Embedding model. Which small CPU model should be used? The spine settles that a scored eval chooses it, behind one embedder interface. (brief Open Questions)
+- Open question: Cut order. Where does code search (R14) go in the order Grafana dashboard, MCP OAuth, EKS, eval gate? The Constraints line does not place it. Owner: the author.

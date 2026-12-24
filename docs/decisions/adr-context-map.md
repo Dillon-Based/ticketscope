@@ -36,7 +36,7 @@ Retrieval sounds general, but its model is about issues: a hit holds an `IssueRe
 
 | | Issues | Code |
 |---|---|---|
-| Identity | `number` | path, within one commit |
+| Identity | `number` | codebase and path, within one commit |
 | Lifecycle | a frozen snapshot | a new version with each push |
 | Relevance | the duplicate cluster | the file that answers the question, in the top 10 |
 

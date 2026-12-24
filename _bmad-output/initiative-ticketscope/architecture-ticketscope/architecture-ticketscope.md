@@ -109,7 +109,7 @@ POST /v1/search   { query: str, mode?: "keyword"|"dense"|"hybrid", k?: int = 10 
 GET  /v1/issues/{number}  → { issue (+ body), outcome }
 ```
 
-  - **Code endpoints** (added 2026-12-23, AD-27). `POST /v1/code/search` and `GET /v1/code/file` are additive. Their shapes are in AD-29. They report `code_version`, never `corpus_version`.
+  - **Code endpoints** (added 2026-12-23, AD-27). `POST /v1/code/search` and `GET /v1/code/file` are additive. Their shapes are in AD-29. They report code versions, never `corpus_version`.
 
 ### AD-5 — MCP mirrors the API; `mcp` is a resource server only [ADOPTED]
 
@@ -121,7 +121,7 @@ GET  /v1/issues/{number}  → { issue (+ body), outcome }
   - **Tools.**
     - `search_similar_issues(query, mode?, k?)`: structured output is the `/v1/search` body.
     - `get_issue(number)`: structured output is the `GET /v1/issues/{number}` body.
-    - `search_code(query, k?)` and `get_code(path, start_line?, end_line?)` (added 2026-12-23, AD-27): structured output is the `/v1/code/search` and `/v1/code/file` body. They are listed only when `code.enabled` is on.
+    - `search_code(query, codebase?, k?)` and `get_code(codebase, path, start_line?, end_line?)` (added 2026-12-23, AD-27; `codebase` added 2026-12-24): structured output is the `/v1/code/search` and `/v1/code/file` body. They are listed only when `code.enabled` is on.
 
     All output schemas are generated from `ticketscope.contract` (AD-20).
   - **Auth.** `mcp` is an OAuth 2.1 **resource server only**. It validates tokens and serves `/.well-known/oauth-protected-resource`.
@@ -202,7 +202,7 @@ GET  /v1/issues/{number}  → { issue (+ body), outcome }
     - `mcp` continues the caller's trace context from the MCP request `_meta` when it is present.
   - **Attributes.** Custom attributes live only under `ticketscope.*`. Query text is recorded only when a value opts in.
   - **Data source.** `gen_ai.data_source.id` is `ticketscope-mojang-jira`. A change of corpus source renames it in the same PR.
-  - **Code search** (added 2026-12-23, AD-27). The INTERNAL span is `retrieval code`, with `gen_ai.operation.name=retrieval`, `gen_ai.data_source.id=ticketscope-code`, `ticketscope.retrieval.k`, `ticketscope.code.version` (the commit) and `ticketscope.result.count`. It sets no `ticketscope.retrieval.mode`, so per-mode panels stay about issues. A file read has no retrieval span. Query text follows the same opt-in; source text is never recorded.
+  - **Code search** (added 2026-12-23, AD-27). The INTERNAL span is `retrieval code`, with `gen_ai.operation.name=retrieval`, `gen_ai.data_source.id=ticketscope-code`, `ticketscope.retrieval.k`, `ticketscope.code.version` (the commit, set only when the search covers one codebase) and `ticketscope.result.count`. It sets no `ticketscope.retrieval.mode`, so per-mode panels stay about issues. A file read has no retrieval span. Query text follows the same opt-in; source text is never recorded.
   - **Errors.** Errors set span status `ERROR`.
   - **Export.** Export is OTLP to the in-cluster collector, and nowhere else.
 
@@ -416,27 +416,29 @@ flowchart TD
 - **Rule:**
   - **The context.** Code answers "which files of this codebase is this text about, and what do they say?" (`docs/decisions/adr-context-map.md`). Its model is in `ticketscope.core.code`: the source file, excerpt, code hit and code version, the term splitter, the excerpt rule, and the port `CodeStore`. That package imports nothing from the rest of `core`, and nothing else in `core` imports it.
   - **Not a mode.** Code search is not in `core.modes.REGISTRY` and does not implement `Retriever`, whose hits and `exclude` are issues (AD-19). Eval never sees it.
-  - **Port.** `CodeStore` offers keyword search over files, reading one file by path, and the loaded code version. Its in-memory fake lives in `core.code` too, not in `core.fakes`, which imports the issue model. The Postgres adapter is a new module, `adapters.code_postgres`, wired only in `http.app` and `jobs.load_code.main`.
+  - **Port.** `CodeStore` offers keyword search over files, reading one file by codebase and path, and the loaded code versions. Its in-memory fake lives in `core.code` too, not in `core.fakes`, which imports the issue model. The Postgres adapter is a new module, `adapters.code_postgres`, wired only in `http.app` and `jobs.load_code.main`.
   - **Linter.** `.importlinter` lets `http.app` import `adapters.code_postgres`, and gains two contracts: `core.code` imports no other `core` module, and no other `core` module imports `core.code`.
   - **Independence.** `/readyz` ignores the code index. With no index loaded, only the code endpoints fail, with 503.
   - **On or off.** `code.enabled` turns the feature on (AD-25): on for kind, off for EKS. Off means no `load-code` Job, and `mcp` does not list the code tools; the chart passes the switch to `mcp` as `TICKETSCOPE_CODE_ENABLED`, default false. The migration and the endpoints are always there, and `api` does not read the switch.
-  - **Eval deploys.** `kind-up.sh` sets `code.enabled=false` when `EVAL_ENABLED=1`, so a failed code download cannot fail the eval gate.
+  - **Eval deploys.** `kind-up.sh` sets `code.enabled=false` when `EVAL_ENABLED=1`, so a failed code download cannot fail the eval gate. `scripts/eval_chart_changed.py` renders with the same override so a code-only pin change cannot trigger eval through the chart diff.
 
 ### AD-28 — A codebase is pinned to a commit and loaded by `load-code` [ADOPTED]
 
 - **Binds:** code search, first slice
 - **Prevents:** search results that drift with every push, line numbers that match no known version, code re-indexing tied to the frozen issue snapshot, and code the project may not distribute reaching an image or CI.
 - **Rule:**
-  - **Source.** The slice indexes one codebase: the Python files under `src`, `tests`, `scripts` and `images` of ticketscope's own public repository. `src` alone is too few files for a top-10 check to mean much.
-  - **Pin.** Values name the repository, the full commit SHA and a SHA-256 of the content. The digest is computed over the sorted paths and bytes of the selected files, not over the downloaded archive, because GitHub does not promise byte-stable source archives. `load-code` refuses a mismatch and keeps the previous index.
-  - **Writer.** `load-code` (`jobs.load_code`) is the only writer of the code tables, connects as the app owner, and never touches a corpus table. `load` never touches a code table. It replaces the files, excerpts and `code_meta` in one transaction, and does nothing when the commit, digest and `code_index_version` are unchanged.
+  - **Source.** The slice indexes nonempty Python files under `src`, `tests`, `scripts` and `images` of ticketscope's own public repository. Exclude empty files from both the digest and the index. `src` alone is too few files for a top-10 check to mean much. See AD-30 for the separate ranking experiment.
+  - **Pin.** Values name the repository, the full SHA of a commit on `main` and a SHA-256 of the content. The digest is computed over the sorted paths and bytes of the selected files, not over the downloaded archive, because GitHub does not promise byte-stable source archives. `load-code` refuses a mismatch and keeps the previous index.
+  - **Writer.** `load-code` (`jobs.load_code`) is the only writer of the code tables, connects as the app owner, and never touches a corpus table. `load` never touches a code table. It replaces its codebase's files, excerpts and `code_meta` row in one transaction, leaves every other codebase's rows alone, and does nothing when the commit, digest and `code_index_version` are unchanged.
   - **Index version.** `code_index_version` names the splitting and excerpt rules. Changing either bumps it, which forces a reload. It is separate from `preprocessing_version`, so a code change never forces an issue reload or a new baseline.
+  - **Codebase name** (added 2026-12-24). Every codebase has a short name, set in values (`ticketscope` for this one). It is part of every code table's key, every hit and every file read, because two repositories can hold the same path. The slice loads one codebase; epic 12 loads many.
+  - **Selection is configuration** (added 2026-12-24). The folders and file types to index are values passed to `load-code`, not constants in the code. `scripts/code_pin.py` prints the commit and digest for a repository and commit, with the same selection code as `load-code`.
   - **What may be indexed.** Only code the project may distribute. Minecraft's code, and any index built from it, is never committed, published, or put in CI or an image.
 
 ```text
-code_meta     one row: repository, commit_sha, content_sha256, code_index_version, loaded_at
-code_file     path (primary key), text, line_count, search_terms   ← BM25 index
-code_excerpt  (path, ordinal) (primary key), start_line, end_line, symbol, search_terms
+code_meta     codebase (primary key), repository, commit_sha, content_sha256, code_index_version, loaded_at
+code_file     (codebase, path) (primary key), text, line_count, search_terms   ← BM25 index
+code_excerpt  (codebase, path, ordinal) (primary key), start_line, end_line, symbol, search_terms
 ```
 
 ### AD-29 — Code search ranks files and returns an excerpt [ADOPTED]
@@ -446,20 +448,22 @@ code_excerpt  (path, ordinal) (primary key), start_line, end_line, symbol, searc
 - **Rule:**
   - **Ranking.** Whole files are ranked with pg_textsearch BM25 over `code_file.search_terms` (AD-9). The spike (PR #69) found whole files rank slightly better than methods (0.53 against 0.49 in the top 10).
   - **Terms.** One `core.code` function turns text into terms, for files at load and for the query at search. It splits camelCase and snake_case. It has no hand-written noise list: the spike's drops "issue" and "result", which are domain words here. Stemming and stop words are left to the index's `english` configuration. Path terms are part of `search_terms`, once and unweighted: the spike's file-name weight changed no top-10 count in the trial below.
-  - **Excerpts.** At load, Python's `ast` gives one excerpt per function, method and class. Every file also has one for the whole file, with no symbol, used only when no other excerpt holds a query term or the file does not parse. The spike's brace counting is not reused: on Python it made most files a single chunk labelled line 1.
+  - **Excerpts.** At load, Python's `ast` gives one excerpt per function, method and class. For a decorated definition, start the excerpt on the line of its first decorator. Every indexed file also has one excerpt for the whole file, with no symbol, used only when no other excerpt holds a query term or the file does not parse. The spike's brace counting is not reused: on Python it made most files a single chunk labelled line 1.
   - **Which excerpt.** Among a file's excerpts that hold a query term, those of 60 lines or fewer come first, then the one covering the most distinct query terms, then the shortest, then the lowest start line. Ties must not go to the lowest start line first: that picks the enclosing class or function, and the 60-line cut then hides the match. The adapter counts the covered terms in Postgres, under the same `english` configuration as the ranking, so stop words never count; `core.code` applies the order above. Line numbers are 1-based and inclusive, and always match the file at `commit_sha`.
-  - **Limits.** An excerpt returns at most 60 lines and a file read at most 400. A cut result says so.
+  - **Limits.** An excerpt returns at most 60 lines and a file read at most 400. A cut result says so. For a file read, default an omitted start to line 1. Resolve an omitted end or an end past the last line to the last line. Return 422 if start is below 1, past the last line or after the resolved end. With an index loaded, a request for an empty file excluded from that index returns 404.
   - **Tool descriptions.** `search_code` tells the model that the right file is often in the top 10 but not always first, and to read several results and search again in other words. The spike's live model worked with that text: its first pick was right for 57% of 37 tickets, against 27% for the top search result.
 
 ```text
-POST /v1/code/search  { query: str, k?: int = 10 (1..50) }
-→ 200 { score_kind: "bm25", code_version: { repository, commit },
-        results: [ { rank, score, path,
+POST /v1/code/search  { query: str, codebase?: str, k?: int = 10 (1..50) }
+→ 200 { score_kind: "bm25", code_versions: [ { codebase, repository, commit } ],
+        results: [ { rank, score, codebase, path,
                      excerpt: { start_line, end_line, symbol: str|null, text, truncated } } ] }
-GET  /v1/code/file?path=&start_line=&end_line=
-→ 200 { code_version, path, start_line, end_line, total_lines, text, truncated }
-  404 unknown path · 422 bad range or k · 503 no code index loaded
+GET  /v1/code/file?codebase=&path=&start_line=&end_line=
+→ 200 { code_version: { codebase, repository, commit }, path, start_line, end_line, total_lines, text, truncated }
+  404 unknown codebase or path · 422 bad range or k · 503 no code index loaded
 ```
+
+  - **Codebase in the contract** (added 2026-12-24). A search that names a codebase covers only that one; otherwise it covers all. `code_versions` lists the ones it covered. A file read must name its codebase from the first release, so adding codebases never changes the tool's inputs.
 
 ### AD-30 — The code top-10 check runs in the kind integrated check [ADOPTED]
 
@@ -467,11 +471,13 @@ GET  /v1/code/file?path=&start_line=&end_line=
 - **Prevents:** a code score entering `eval/baseline.json`, and a check that passes by luck or finds its own questions.
 - **Rule:**
   - **Where.** A `-m kind` test in `tests/integrated`, in the existing `integrated-check` job, asks through `/v1/code/search`. `mcp-e2e.yml` checks the two tools. No new workflow, and nothing under `eval/` changes.
-  - **Queries.** A committed file of at least 20 queries pairs a plain-words question with the path that answers it. Questions are written before their ranks are looked at.
-  - **No leak.** The pinned commit is older than the query file, so the search cannot find the questions.
-  - **Pass rule.** The number of queries whose file is in the top 10 is at least 80% of them. The pin makes the count repeatable, so it moves only when the pin, the queries or the ranking rules change.
+  - **Queries.** Commit at least 20 plain-words questions, each paired with exactly one expected path, before the first ranking run. Drop a question during authoring if two files answer it equally well. Keep each question unchanged after its rank is seen.
+  - **No leak.** The pinned commit predates the commit that introduced the question file. Fetch enough history to verify their order.
+  - **File-read oracle.** Before comparing a kind file read with `git show <commit>:<path>`, fetch the pin with `git fetch --depth=1 origin <commit>` if it is absent.
+  - **Pass rule.** At least 80% of the questions must have their expected path in the top 10. If the check falls below 80%, first try omitting `tests/` in a separate experiment using the same question and answer pairs. Record the real count, control count and corpus size for both runs in the PR. The CI index keeps the AD-28 selection until an approved update to AD-28 and story 10.1 adopts a different corpus.
   - **Control.** The report shows the same count with each query scored against another query's file. The real count is always read beside it. It is reported, not gated.
   - **Tool lists.** Three tests assert exactly two tools: `tests/mcp/test_search_tool.py`, `tests/mcp/test_claude_desktop_replay.py` and `tests/unit/test_mcp_server.py`. The first two run on kind and expect four; the unit test covers the switch on and off.
+  - **Criterion tags.** Story 10.1 pytest evidence uses the story’s `E10-REQ-*` IDs as the last segment of each criterion tag, for example `ticketscope--e10-s1--E10-REQ-01a`.
   - **Eval still runs.** The slice changes `core`, `adapters` and `migrations`, so its PR triggers the full eval. `eval/baseline.json` must not change.
 
 ### Code search: what was decided, and by whom
@@ -488,6 +494,7 @@ GET  /v1/code/file?path=&start_line=&end_line=
 | Off on EKS | Settled in review, 2026-12-23: the live run should not wait on it. Turning it on later is one value |
 | The slice lands before the epic 9 refactor | Settled in review, 2026-12-23: PR #111 holds tickets only, and the slice adds modules that epic does not rename |
 | Off in eval deploys; 80% floor; shortest-excerpt rule | Settled in review, 2026-12-23 |
+| The codebase name is in the keys, the hits and `get_code` before a second codebase exists | Decided by the author, 2026-12-24: dozens of repositories will follow (epic 12), and a later change to the tool's inputs would break its users |
 | Table, endpoint, tool and span names, and the limits | Settled in review, 2026-12-23; tool names and limits are the spike's |
 
 ### Code search: what the spike's prototype gives the slice
@@ -517,7 +524,7 @@ Scored against another query's file, Postgres had 1 of 27 in the top 10. The pro
 | Concern | Convention |
 | --- | --- |
 | Naming | Python packages `ticketscope.*`; K8s resources `ticketscope-<component>`; custom span attributes `ticketscope.*`; MCP tools `snake_case` verbs |
-| Identifiers | An issue is keyed by `number`, its integer Jira issue id, unique within the one Mojang instance the corpus is drawn from. Every machine join uses `number`: the DB key, `/v1`, eval pairs and the kinds sidecar. The id is the one recorded in the 2022 dataset, not the id on today's Jira Cloud tracker; only the key carried over. The readable `key` (`MCL-123`) is for display and attribution only; it lives in the snapshot and in `url` (`https://bugs.mojang.com/browse/<key>`), and joins `/v1` only additively. The corpus is identified by snapshot version `YYYY.MM.N`. A source file is identified by its repository-relative path within one code version, and a code version by its full commit SHA (AD-28) |
+| Identifiers | An issue is keyed by `number`, its integer Jira issue id, unique within the one Mojang instance the corpus is drawn from. Every machine join uses `number`: the DB key, `/v1`, eval pairs and the kinds sidecar. The id is the one recorded in the 2022 dataset, not the id on today's Jira Cloud tracker; only the key carried over. The readable `key` (`MCL-123`) is for display and attribution only; it lives in the snapshot and in `url` (`https://bugs.mojang.com/browse/<key>`), and joins `/v1` only additively. The corpus is identified by snapshot version `YYYY.MM.N`. A source file is identified by its codebase name and its repository-relative path, within one code version, and a code version by its full commit SHA (AD-28) |
 | Dates & formats | RFC 3339 UTC; JSON field names `snake_case` |
 | Errors | RFC 9457 problem+json from `api`; MCP tool errors set `is_error` with the problem `detail`; spans set status `ERROR` |
 | Config | Only `TICKETSCOPE_*` env vars, read by one pydantic-settings module per process; chart values map to env vars; no config files in images |
@@ -663,7 +670,7 @@ ticketscope/
 - **Node instance types, spot vs on-demand, and chart resource values**: epic 5 and epic 3 (AD-25).
 - **Out of scope**: a youscope-style non-ML recommender (keyword BM25 is the baseline), an eval of tool-call behaviour, a second vector store, and server-side LLM generation.
 
-- **Code search beyond the first slice**: linking tickets to their fixes, re-indexing on change, dense search over code, large or multiple codebases, and languages other than Python. One codebase per database is the slice's limit; the code tables hold only derived data, so a later migration can add a codebase column and reload.
+- **Code search beyond the first slice**: linking tickets to their fixes stays deferred. Many large codebases, private repositories, re-indexing on change and Java are epic 12 (code handover), whose spike also decides whether code needs dense search. The slice loads one codebase, but its keys, hits and tools already carry the codebase name (AD-28, AD-29). Epic 12 replaces AD-28's hand-set pin for the repositories it follows, so it needs an architecture pass after its spike.
 - **Log queries**: a separate feature after code search. The slice leaves room for it and designs none of it: `code_file.text` keeps the original text for exact lookup, and `code_version` is a commit that a log line's deployed version can be matched to. The prototype's `find_text`, `code_from_log` and prompt are the starting point.
 
 ### Open questions

@@ -44,9 +44,9 @@ The context that holds code search. Not built yet; these are the names to build 
 
 | Term | Means | Code | Watch for |
 |---|---|---|---|
-| **Codebase** | The one repository, and the folders in it, that code search covers. | `code_meta.repository` | Not "code corpus": a corpus is loaded issues. |
-| **Code version** | The full commit SHA the loaded files came from. | `code_version`, `code_meta` | Not `corpus_version`, and not the version of ticketscope that is running. |
-| **Source file** | One file of the codebase at the code version, identified by its path. The unit that is ranked. | `SourceFile`, `code_file` | A path means nothing without its code version. |
+| **Codebase** | A repository, and the folders and file types in it, that code search covers. It has a short name. | `code_meta.codebase` | Not "code corpus": a corpus is loaded issues. |
+| **Code version** | The full commit SHA one codebase's loaded files came from. | `code_version`, `code_meta` | Not `corpus_version`, and not the version of ticketscope that is running. |
+| **Source file** | One file of the codebase at the code version, identified by its codebase and path. The unit that is ranked. | `SourceFile`, `code_file` | A path means nothing without its codebase and code version. |
 | **Excerpt** | A line range of a source file, usually one function, method or class, shown to explain a hit. | `Excerpt`, `code_excerpt` | Not ranked. Not a "chunk" or "snippet". |
 | **Code hit** | One source file returned for a query, with its rank, score and best excerpt. | `CodeHit` | Not a Retrieval hit, which is an issue. |
 | **Terms** | The words of a text after identifiers are split on camelCase and snake_case. The same rule for files and queries. | `code_terms` | |

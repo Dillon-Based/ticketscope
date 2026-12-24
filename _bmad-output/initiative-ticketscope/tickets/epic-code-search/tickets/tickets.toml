@@ -1,0 +1,17 @@
+# epic-code-search stories, in build order. `id` is permanent, never reused.
+# One story: the slice is a single path from the pinned source to the MCP tools (AD-27 to AD-30).
+
+[[entry]]
+id = 1
+type = "story"
+title = "A model searches and reads ticketscope's own code on kind"
+description = "An MCP client on kind asks a plain-words question, gets the best-matching source files with an excerpt each, and reads one at the pinned commit. The feature can be switched off, and ticket search never depends on it."
+verify = "On kind, an MCP client lists four tools, search_code finds the file that answers a question and get_code reads it; the top-10 check passes with its control count beside it, and eval/baseline.json is unchanged."
+covers = ["E10-REQ-01", "E10-REQ-02", "E10-REQ-03", "E10-REQ-04", "E10-REQ-05", "E10-REQ-06", "E10-REQ-07", "E10-REQ-08", "E10-REQ-09", "E10-REQ-10", "E10-REQ-11", "E10-REQ-12", "E10-REQ-13", "E10-REQ-14"]
+invariants = ["INV-1", "INV-2", "INV-3"]
+context = ["_bmad-output/initiative-ticketscope/architecture-ticketscope/architecture-ticketscope.md", "docs/decisions/adr-context-map.md", "docs/glossary.md"]
+after = ["1.11", "4.5"]
+hitl = false
+risk = "medium"
+plan_checkpoint = true
+refine = true

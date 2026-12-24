@@ -35,7 +35,7 @@ inputDocuments:
 **Author:** Dillon
 **Status:** Draft
 
-**Story ids:** the epic has one story, 10.1. It numbers its criteria as requirements (`E10-REQ-01a`), not as `AC-<n>`; C-8 proposes the criterion tags.
+**Story ids:** the epic has one story, 10.1. It numbers its criteria as requirements (`E10-REQ-01a`), not as `AC-<n>`; C-8 sets the criterion tags.
 
 ---
 
@@ -60,7 +60,7 @@ Three findings shape the plan.
 **Coverage Summary:**
 
 - P0 scenarios: 2 (~1–2 hours)
-- P1 scenarios: 56 (~25–45 hours)
+- P1 scenarios: 57 (~25–45 hours)
 - P2/P3 scenarios: 37 (~11–22 hours)
 - **Total effort**: ~37–69 hours (~1–2 weeks)
 
@@ -89,7 +89,7 @@ Sources were read in this order: the epic, story 10.1, its `tickets.toml`, the i
 
 | Risk ID | Category | Description | Probability | Impact | Score | Mitigation | Owner | Timeline |
 | ------- | -------- | ----------- | ----------- | ------ | ----- | ---------- | ----- | -------- |
-| R-005 | BUS | "The queries were written by sessions that knew the code, so expect less from a stranger's; the 80% floor leaves room for that" (spine, Ranking trial). The result for a stranger's questions is unmeasured. In the probe it was 8 of 14, below the floor. Consequence: the top-10 check fails and blocks the story, or it passes only because the questions reuse words from the code, and R14 is met in form while real questions miss. | 3 | 2 | 6 | Agree how questions are written before the pin is set (C-1). Commit them before their ranks are seen. Never edit a question to make it pass: change the ranking or the indexed folders, and record why. | Dillon; story 10.1 | Before the question file is written; target 2026-12-31 |
+| R-005 | BUS | "The queries were written by sessions that knew the code, so expect less from a stranger's; the 80% floor leaves room for that" (spine, Ranking trial). The result for a stranger's questions is unmeasured. In the probe it was 8 of 14, below the floor. Consequence: the top-10 check fails and blocks the story, or it passes only because the questions reuse words from the code, and R14 is met in form while real questions miss. | 3 | 2 | 6 | Commit the questions before their ranks are seen, and never edit one to make it pass. Below 80%, leave `tests/` out of the index first, and record both counts (C-1). | Dillon; story 10.1 | Before the question file is written; target 2026-12-31 |
 
 Score rationale:
 
@@ -115,18 +115,18 @@ Score rationale:
 | ------- | -------- | ----------- | ----------- | ------ | ----- | ------ |
 | R-003 | TECH | The control count "is reported, not gated" (AD-30). Consequence: a ranking that returns the same popular files for every question raises both counts, and the check still passes. The control was 1 of 27 in the trial and 2 of 14 in the probe. | 1 | 2 | 2 | The report prints both counts on one line, and the PR review reads them together. Owner: Dillon; story 10.1. |
 
-### Clarifications (open, for the PO)
+### Clarifications (decided by the PO, 2026-12-23)
 
-None is decided. Each has a proposal, so work can start if the PO agrees.
+None is in the epic, the story or the spine yet; Story and Spine Updates lists the edits.
 
-- **C-1, how questions are written, and what happens below 80% (R-005).** *Proposal:* write each question from what a reader wants to know, without identifiers or file names from the answer. If the count is below 80%, questions stay as they are. The first change to try is leaving `tests/` out of the index. That reverses an author decision ("with tests and scripts"), and a smaller index is also easier to pass: 59 files against 209.
-- **C-2, questions with more than one right file.** The story allows one path for each question. *Proposal:* keep one path, and drop a question at writing time if two files answer it equally well.
-- **C-3, line ranges the spine does not define.** *Proposal:* a missing start means line 1. A missing end means the last line. An end past the last line is cut to it. A start past the last line, a start below 1, or a start after the end returns 422.
-- **C-4, empty files.** 11 of the 223 Python files on `main` are empty. The trial used "non-empty" files, but AD-28 does not say so, and the choice changes the digest. An empty `__init__.py` is still found by its path terms *(probe)*. *Proposal:* leave empty files out of the selection, and say so in AD-28.
-- **C-5, decorators.** Python's `ast` starts a function at its `def` line, not at its decorator. 533 of 2,748 functions, methods and classes have one *(probe)*. A route such as `@app.post("/v1/search")` would be missing from its own excerpt. *Proposal:* start the excerpt at the first decorator.
-- **C-6, which commit is pinned, and how the test reads it.** PRs are squash-merged, so a commit on a PR branch never reaches `main`. *Proposal:* pin a commit on `main`. The kind test fetches it with `git fetch --depth=1 origin <commit>` before `git show`.
-- **C-7, `scripts/eval_chart_changed.py`.** It renders the chart "as eval.yml deploys it", with `values-kind.yaml` and `eval.enabled=true`. With `code.enabled` on in the kind values, it would also render `load-code`, which eval never runs. Every later pin change would then start the 45-minute eval for nothing. *Proposal:* add `--set code.enabled=false` to that render.
-- **C-8, criterion tags.** `scripts/live_results.py` reads `<story key>--AC-<n>`, and the story has no `AC-<n>`. *Proposal:* use the requirement id as the last part: `ticketscope--e10-s1--E10-REQ-01a`.
+- **C-1, `tests/` and a result below 80% (R-005).** *Decided:* `tests/` stays in the index. A question is never edited after its rank is seen. If the count is below 80%, the first change to try is leaving `tests/` out of the index, recorded in the PR with both counts. That makes the check easier to pass (59 files against 209 at `a359f09`), so the record says so.
+- **C-2, questions with more than one right file.** *Decided:* one path for each question. A question that two files answer equally well is dropped at writing time.
+- **C-3, line ranges the spine does not define.** *Decided:* a missing start means line 1. A missing end means the last line. An end past the last line is cut to it. A start past the last line returns 422, as do a start below 1 and a start after the end.
+- **C-4, empty files.** 11 of the 223 Python files on `main` are empty. *Decided:* they are left out of the selection, so they are not in the digest or the index. Reading such a path returns 404.
+- **C-5, decorators.** Python's `ast` starts a function at its `def` line. 533 of 2,748 functions, methods and classes have a decorator *(probe)*. *Decided:* an excerpt starts at the first decorator.
+- **C-6, which commit is pinned, and how the test reads it.** *Decided:* the pin is a commit on `main`, because PRs are squash-merged. The kind test fetches it with `git fetch --depth=1 origin <commit>` before `git show`.
+- **C-7, `scripts/eval_chart_changed.py`.** *Decided:* its render sets `code.enabled=false`, as the eval deploy does. Otherwise every later pin change would start the 45-minute eval for nothing.
+- **C-8, criterion tags.** *Decided:* the requirement id is the last part of the tag: `ticketscope--e10-s1--E10-REQ-01a`.
 
 ### Risk Category Legend
 
@@ -176,7 +176,7 @@ None is decided. Each has a proposal, so work can start if the PO agrees.
 ## Entry Criteria
 
 - [ ] Epic 10 is on `main` (it was only on the local branch `worktree-code-search-architecture` on 2026-12-23)
-- [ ] C-1, C-3, C-4 and C-5 are answered, because they change the question file, the digest or the index
+- [ ] The decisions C-1 to C-8 are in the story and the spine (Story and Spine Updates)
 - [ ] The pinned commit is on `main` and older than the question file
 - [ ] A Postgres image is built for `tests/postgres` (`TICKETSCOPE_TEST_PG_IMAGE`)
 
@@ -219,14 +219,14 @@ P0 to P3 are priorities, not execution timing. Execution Strategy says when test
 | (G) E10-REQ-02a: which excerpt wins | Unit | - | 6 | DEV | `core.code` alone. One scenario for each step of AD-29's order, each built so that the next step would choose differently: the method wins over its class; 60 lines or fewer wins over a longer one with more terms; most distinct terms; shortest; lowest start line on a full tie; the whole-file excerpt only when no other holds a term. |
 | (H) E10-REQ-01a, 02a: ranking and term counts in Postgres | Integration | - | 4 | DEV | `adapters.code_postgres`. Scenarios: scores are positive and descending, and a tie has a stable order; a stemmed match counts ("masked" in the question, `mask` in the file); a stop word never counts toward the covered terms; a question with no matching word returns no file. |
 | (I) E10-REQ-01b: one term rule | Unit | - | 5 | DEV | Scenarios: `loadCorpus` and `load_corpus` give the same terms; `HTTPServer` and `p95` split as the story's plan states; "issue" and "result" are kept; path terms are present once; load and search call the same function. |
-| (J) E10-REQ-02c: excerpts from Python files | Unit | - | 6 | DEV | Fixture files with hand-written line ranges. Scenarios: function, async function, method and class; a function inside a function; a decorated function (C-5); a file with no definitions (12 on `main` *(probe)*) has only its whole-file excerpt; a syntax error gives only the whole-file excerpt with `symbol` null; an empty file (C-4). |
-| (K) E10-REQ-03a, 03b: file read | API | - | 6 | DEV | Scenarios: an inner range is exact and inclusive; the first and last single lines; no range on a short file; one-sided ranges (C-3); 500 lines return 400 with `truncated` true and the full `total_lines`; a file with non-ASCII text comes back unchanged (12 such files on `main`). |
+| (J) E10-REQ-02c: excerpts from Python files | Unit | - | 6 | DEV | Fixture files with hand-written line ranges. Scenarios: function, async function, method and class; a function inside a function; a decorated function starts at its first decorator (C-5); a file with no definitions (12 on `main` *(probe)*) has only its whole-file excerpt; a syntax error gives only the whole-file excerpt with `symbol` null; an empty file is not selected (C-4). |
+| (K) E10-REQ-03a, 03b: file read | API | - | 7 | DEV | Scenarios: an inner range is exact and inclusive; the first and last single lines; no range on a short file; a missing start or end (C-3); an end past the last line is cut to it (C-3); 500 lines return 400 with `truncated` true and the full `total_lines`; a file with non-ASCII text comes back unchanged (12 such files on `main`). |
 | (L) E10-REQ-01a, 02b: search response | API | - | 4 | DEV | Scenarios: the body matches the AD-29 shape, with `score_kind` `bm25` and the full commit; `k` omitted gives at most 10; `k` of 1 and 50 are accepted; an excerpt longer than 60 lines is cut to its first 60 with `truncated` true. |
 | (M) E10-REQ-08a, 08d, 09b: the tool list follows the switch | Unit | - | 4 | DEV | `tests/unit/test_mcp_server.py`. Scenarios: variable unset, two tools; false, two tools; true, four tools with output schemas from `contract.code`; the `search_code` description says to read several results and to search again in other words. |
 | (N) E10-REQ-08a to 08c, 03a: the tools through the Gateway | E2E | - | 5 | DEV | `tests/mcp` in `mcp-e2e`, auth off, then on. Scenarios: exactly four tools; `search_code` equals the `/v1/code/search` body; `get_code` equals the `/v1/code/file` body; its lines equal the file at the pinned commit (C-6); an unknown path is a tool error with the API's detail. |
 | (R) INV-1: eval does not move | E2E | - | 1 | DEV | The existing `eval` job runs on this PR, because `core`, `adapters` and `migrations` change. The gate passes and `eval/baseline.json` has no diff against the base. |
 
-**Total P1**: 56 tests, ~25–45 hours
+**Total P1**: 57 tests, ~25–45 hours
 
 ### P2 (Medium)
 
@@ -280,10 +280,10 @@ Hours are for a person writing the tests, with setup.
 | Priority | Count | Total Hours | Notes |
 | -------- | ----- | ----------- | ----- |
 | P0 | 2 | ~1–2 | Reads the chart values |
-| P1 | 56 | ~25–45 | Postgres fixtures, the question file, MCP on kind |
+| P1 | 57 | ~25–45 | Postgres fixtures, the question file, MCP on kind |
 | P2 | 34 | ~10–20 | Mostly extends existing test files |
 | P3 | 3 | ~1–2 | One parametrised test |
-| **Total** | **95** | **~37–69** | **~1–2 weeks** |
+| **Total** | **96** | **~37–69** | **~1–2 weeks** |
 
 ### Prerequisites
 
@@ -338,16 +338,32 @@ Final PASS, CONCERNS or FAIL for each NFR is left to `nfr-assess`.
 
 **Mitigation Strategy:**
 
-1. The PO answers C-1 and C-2 before the question file is written.
-2. Someone who has not read the target files writes the questions, or writes them from the README and the glossary only.
+1. Apply C-2: one right file for each question.
+2. Write each question from what a reader wants to know, without identifiers or file names from the answer.
 3. Commit the question file before anyone runs it. The commit order is the evidence.
-4. Run the check. If the count is below 80%, keep the questions and change one ranking or selection rule at a time. Bump `code_index_version` when a term or excerpt rule changes.
+4. Run the check. If the count is below 80%, keep the questions and leave `tests/` out of the index first (C-1). If that is not enough, change one ranking or term rule at a time. Bump `code_index_version` when a term or excerpt rule changes.
 5. Record each attempt, its real count and its control count in the PR.
 
 **Owner:** Dillon
 **Timeline:** before the question file is written; target 2026-12-31
 **Status:** Planned
 **Verification:** row (B) passes on kind, and `git log` shows no edit to a question after the first run.
+
+---
+
+## Story and Spine Updates (not applied)
+
+This workflow treats the epic, story and spine as read-only, so these edits are still to be made.
+
+| Where | Edit | From |
+| ----- | ---- | ---- |
+| Spine AD-28, Source | Empty files are left out of the selection and the digest | C-4 |
+| Spine AD-28, Pin | The pinned commit is on `main` | C-6 |
+| Spine AD-29, Excerpts | An excerpt starts at the first decorator | C-5 |
+| Spine AD-29, response shapes | The line-range rules | C-3 |
+| Spine AD-30, Pass rule | Questions are never edited after their ranks are seen; below 80%, `tests/` leaves the index first | C-1, C-2 |
+| Story 10.1, Requirements and Verification | The same rules in E10-REQ-02, 03, 04b, 06a and 11, and the pinned commit fetched before `git show` | C-1 to C-6 |
+| Story 10.1, Notes | `tests/unit/test_import_linter_enforcement.py` also changes (10 contracts become 12); `eval_chart_changed.py` sets `code.enabled=false`; the tag format | C-7, C-8 |
 
 ---
 
@@ -362,7 +378,7 @@ Final PASS, CONCERNS or FAIL for each NFR is left to `nfr-assess`.
 ### Dependencies
 
 1. Epic 10 merged to `main` - required before story 10.1 starts
-2. Answers to C-1, C-3, C-4 and C-5 - required before the pin and digest are set
+2. The updates below in the story and the spine - required before the pin and digest are set
 
 ### Risks to Plan
 
@@ -390,7 +406,7 @@ Final PASS, CONCERNS or FAIL for each NFR is left to `nfr-assess`.
 
 ## Follow-on Workflows (Manual)
 
-- Run `/bmad-tea-automate` in red mode for the P0 and P1 rows, after the clarifications are answered.
+- Run `/bmad-tea-automate` in red mode for the P0 and P1 rows, after the story and spine updates.
 - Run `/bmad-tea-automate` for broader coverage once the implementation exists.
 - Run `/bmad-tea-trace` and `/bmad-tea-nfr` when CI evidence exists.
 

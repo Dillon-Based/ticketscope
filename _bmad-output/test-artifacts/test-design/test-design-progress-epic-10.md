@@ -50,10 +50,10 @@ Five gap statements gave five risks. R-005 scores 6, R-002 and R-004 score 4, R-
 
 ## Step 4: Coverage
 
-P0 2, P1 56, P2 34, P3 3: 95 planned scenarios. No scenario has run.
+P0 2, P1 57, P2 34, P3 3: 96 planned scenarios. No scenario has run.
 
 ## Step 5: Output
 
 - Execution mode: sequential, in one worker.
 - Plan: `test-design-epic-10.md`.
-- Open: clarifications C-1 to C-8, for the PO.
+- Clarifications C-1 to C-8 were decided by the PO on 2026-12-23. The story and spine edits they need are listed in the plan and not applied.
